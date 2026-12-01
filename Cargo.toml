@@ -170,7 +170,7 @@ unicode-properties = "0.1.4"
 scraper = { version = "0.29.0", default-features = false }
 # ammonia MSRV 1.85, MIT OR Apache-2.0
 ammonia = "4.2.4"
-linkify = "0.11"
+linkify = "0.12"
 # First url/idna entry in the workspace. idna 1.x replaced in-crate
 # Unicode tables with the ICU4X provider stack, pulling ~20 new
 # transitive crates (icu_collections, icu_locale_core, icu_normalizer,
