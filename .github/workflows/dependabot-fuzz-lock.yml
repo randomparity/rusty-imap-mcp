@@ -380,7 +380,7 @@ jobs:
         if: steps.scope.outputs.in_scope == 'true'
         with:
           toolchain: 1.94.0
-      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2  # v2.90.0
+      - uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c  # v2.90.8
         if: steps.scope.outputs.in_scope == 'true'
         with:
           tool: just
@@ -483,7 +483,7 @@ jobs:
       - name: Mint the realign push token
         id: app-token
         if: steps.scope.outputs.in_scope == 'true' && steps.apply.outputs.changed == 'true'
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510  # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
         with:
           # `app-id` is deprecated upstream in favour of `client-id`, and
           # still supported. It is used here because the stored secret holds
