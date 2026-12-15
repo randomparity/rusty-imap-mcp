@@ -114,7 +114,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Prove the host selector and table-form fatal policy on the supported
       # cargo-nextest floor, not only the newer developer installation (#846).
-      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2  # v2.90.0
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
         with:
           tool: just,cargo-nextest@0.9.95
       - run: cargo check --workspace --locked --all-targets
@@ -142,7 +142,7 @@ jobs:
         with:
           toolchain: 1.94.0
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
-      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2  # v2.90.0
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
         with:
           tool: cargo-nextest
       # --profile ci selects the bounded max-fail policy in
@@ -219,7 +219,7 @@ jobs:
           key: msrv
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo check --workspace --all-targets --all-features --locked
-      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2  # v2.90.0
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
         with:
           tool: cargo-nextest
       - run: cargo nextest run --workspace --locked --no-tests=pass --profile ci
@@ -241,7 +241,7 @@ jobs:
         with:
           key: tool-schema-drift
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2  # v2.90.0
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
         with:
           tool: just
       - name: Regenerate tool schemas
@@ -271,7 +271,7 @@ jobs:
         with:
           key: tools-doc-drift
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2  # v2.90.0
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
         with:
           tool: just
       - name: Regenerate docs/tools.md
@@ -299,7 +299,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.94.0) # zizmor: ignore[superfluous-actions]
         with:
           toolchain: 1.94.0
-      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2  # v2.90.0
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
         with:
           tool: just
       - name: Validate publish metadata
@@ -380,7 +380,7 @@ jobs:
         with:
           key: semver-checks
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2  # v2.90.0
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
         with:
           tool: just,cargo-semver-checks@0.48.0
       - name: Check public API against the last release tag
@@ -408,7 +408,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2  # v2.90.0
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
         with:
           tool: just
       # Ahead of cargo-deny: the parity result must not be masked by an
@@ -424,7 +424,7 @@ jobs:
         run: just check-compiler-probe-locks
       # ...and conversely, a parity failure must not hide an advisory, so this
       # still runs when an earlier step failed.
-      - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25  # v2.1.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa  # v2.1.5
         if: ${{ !cancelled() }}
         with:
           command: check advisories licenses bans sources
@@ -491,7 +491,7 @@ jobs:
       # `allow-wildcard-paths` note in html-oracle/deny.toml). Kept ahead of the
       # build steps on purpose: the audit step below runs on failure, so its tool
       # must already be installed by then.
-      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2  # v2.90.0
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
         with:
           tool: just,cargo-deny@0.19.0
       # Both steps run recipes rather than re-typed command strings, so `just ci`
@@ -549,7 +549,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2  # v2.90.0
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
         with:
           tool: zizmor
       - run: zizmor .github/workflows/
@@ -642,7 +642,7 @@ jobs:
         with:
           key: sonarqube
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@b80e2bb2635f28eb98b9fce1e2f0887e1535c6b2  # v2.90.0
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
         with:
           tool: cargo-llvm-cov,cargo-nextest
       # Driven through `nextest`, not the bare `cargo llvm-cov` that runs
@@ -814,7 +814,7 @@ jobs:
       - name: Verify the downloaded lcov.info is present and non-empty
         run: test -s lcov.info
       - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@e805d875275f728fac1885b413934be6d7c63f65  # v8.4.1
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16  # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
@@ -852,7 +852,7 @@ jobs:
         with:
           version: 11.1.1
           run_install: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: '22'
           cache: 'pnpm'
