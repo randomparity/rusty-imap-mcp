@@ -585,9 +585,12 @@ async fn tools_list_before_initialize_str_id() {
 
 /// Pre-initialize NOTIFICATION (no `id`) must NOT receive an error
 /// envelope — per JSON-RPC §4.1 notifications never get a response.
-/// Server closes cleanly and exits 0 with audit reason Eof.
+/// Since rmcp 3.14 (rust-sdk #1506, #1532) the server ignores the
+/// notification and keeps waiting for `initialize`, so the session must
+/// still initialize normally afterwards. Closing stdin then ends the
+/// process cleanly with exit 0 and audit reason Eof. See ADR-0025.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn pre_initialize_notification_silent_close() {
+async fn pre_initialize_notification_ignored_then_initializes() {
     let mut harness = Harness::spawn().await;
     let audit_path = harness.audit_path();
 
@@ -599,17 +602,21 @@ async fn pre_initialize_notification_silent_close() {
         )
         .await;
 
-    // No response should arrive; the server should close cleanly.
-    match harness.response_or_close(REQUEST_TIMEOUT).await {
-        CloseOrResponse::CleanClose => {}
-        CloseOrResponse::Response(line) => {
-            let envelope = parse_response_line(&line);
-            panic!("pre-initialize notification must NOT produce an envelope, got {envelope}");
-        }
-        other => panic!("expected clean close, got {other:?}"),
-    }
+    // No envelope may answer a notification.
+    harness
+        .assert_no_response_within(std::time::Duration::from_millis(500))
+        .await;
 
-    // Audit log captured the success path as reason Eof.
+    // The session is still open and initializes normally.
+    let init = harness.initialize_handshake().await;
+    assert!(
+        init["result"]["protocolVersion"].is_string(),
+        "initialize after an ignored pre-init notification must succeed, got {init}",
+    );
+    harness.send_initialized().await;
+
+    let (status, _temp) = harness.shutdown_and_wait().await;
+    assert!(status.success(), "{status}");
     let reason = read_process_end_reason(&audit_path);
     assert_eq!(reason, rimap_audit::ProcessEndReason::Eof);
 }
