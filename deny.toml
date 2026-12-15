@@ -19,6 +19,13 @@ ignore = [
     # It reaches us only through async-imap, whose 0.12.0 still depends on it,
     # so no upgrade removes it. Drop this entry when async-imap does.
     { id = "RUSTSEC-2026-0441", reason = "unmaintained, no vulnerability; async-imap has no release without pin-utils" },
+    # chrono is flagged unmaintained (all versions), not vulnerable. We never
+    # use it directly; it reaches us through async-imap (a hard dependency up to
+    # and including 0.12.0, for Fetch::internal_date, which we never call) and
+    # through rmcp/schemars (`chrono04`). rmcp >= 3.14 makes chrono an optional
+    # default feature, so that edge can be dropped separately. Drop this entry
+    # when async-imap makes chrono optional or we stop depending on it.
+    { id = "RUSTSEC-2026-0543", reason = "unmaintained, no vulnerability; async-imap has no release without chrono" },
 ]
 
 [licenses]
