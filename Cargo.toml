@@ -215,7 +215,7 @@ phf_codegen = "0.14.0"
 # lettre 0.11 provides async SMTP with rustls TLS. The tokio1-rustls-tls
 # feature wires lettre's async executor to Tokio 1.x via rustls (not native-tls).
 # No proc-macros. Re-audit on any minor bump. (SC-DEP-10)
-lettre = { version = "0.11.21", default-features = false, features = ["tokio1-rustls-tls", "smtp-transport", "builder"] }
+lettre = { version = "0.11.26", default-features = false, features = ["tokio1-rustls-tls", "smtp-transport", "builder"] }
 
 # MCP server (Sprint 5)
 # rmcp 3.9.0 / rmcp-macros 3.9.0 re-audited 2026-11-11 (SC-PROC-01), taken
