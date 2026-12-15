@@ -83,6 +83,24 @@ Since rmcp never sees the intercepted request:
   transport paths or abort coordination. `main.rs::serve_mcp` gains one
   flag-check exit before interpreting the init race.
 
+## Amendment (2026-12-15): pre-init notifications under rmcp 3.14
+
+rmcp 3.14 ignores notifications that arrive before `initialize` instead of
+failing the handshake with `ExpectedInitializeRequest` (rust-sdk #1506,
+#1532). A pre-init notification therefore no longer ends the session: the
+server sends no envelope (unchanged, per JSON-RPC §4.1) and keeps waiting for
+`initialize`. This is accepted behavior; the MCP lifecycle does not require a
+server to close on an early notification.
+
+- The request contract above is unchanged: pre-init non-ping/non-initialize
+  requests still get exactly one `-32002` envelope and a clean close.
+- `mcp_wire_negative::pre_initialize_notification_silent_close` is replaced by
+  `pre_initialize_notification_ignored_then_initializes`, which asserts no
+  envelope, a successful `initialize` afterwards, and exit 0 with audit
+  reason `Eof` when stdin closes.
+- `preinit::synthesize_pre_init_error_envelope` still returns `None` for
+  notifications; that path is now reached only if rmcp reports one.
+
 ## References
 
 - Supersedes: [ADR-0024](./0024-pre-init-wire-sequence-under-rmcp-3.md) (pre-init two-envelope response under rmcp 3.x)

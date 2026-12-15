@@ -80,9 +80,12 @@ jobs:
       # Unused-direct-dependency gate. Mirrors `just machete` (part of the
       # `just ci` chain); keeps the [package.metadata.cargo-machete] blocks
       # honest. Installed from crates.io --locked rather than a third-party
-      # action to avoid adding an unpinned supply-chain edge.
+      # action to avoid adding an unpinned supply-chain edge. Version-pinned:
+      # 0.10.1 uses `Path::is_empty`, which is unstable on the pinned 1.94.0
+      # toolchain, so an unpinned install broke this job. 0.9.2 is what the
+      # last green main run used.
       - name: Check for unused direct dependencies
-        run: cargo install --locked cargo-machete && cargo machete
+        run: cargo install --locked cargo-machete --version 0.9.2 && cargo machete
       # Enforce the rustls-only invariant: OpenSSL is pinned in Cargo.lock via
       # dbus-secret-service's `vendored` -> `openssl?/vendored` weak edge, but
       # must never enter the build graph. Mirrors `just check-no-openssl`.
