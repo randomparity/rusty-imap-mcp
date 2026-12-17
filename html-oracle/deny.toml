@@ -21,6 +21,9 @@ targets = [
 [advisories]
 version = 2
 yanked = "deny"
+# cargo-deny 0.22 changed the default from "all" to "workspace"; pin it so the
+# gate keeps flagging unmaintained crates reached only through transitive deps.
+unmaintained = "all"
 ignore = []
 
 # Trimmed to exactly the licenses present in the oracle's own dependency graph

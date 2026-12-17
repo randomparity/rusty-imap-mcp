@@ -13,6 +13,9 @@ targets = [
 [advisories]
 version = 2
 yanked = "deny"
+# cargo-deny 0.22 changed the default from "all" to "workspace"; pin it so the
+# gate keeps flagging unmaintained crates reached only through transitive deps.
+unmaintained = "all"
 ignore = [
     # pin-utils 0.1.0 is a macro-only crate (`pin_mut!`, `unsafe_pinned!`,
     # `unsafe_unpinned!`) flagged unmaintained, not vulnerable.
