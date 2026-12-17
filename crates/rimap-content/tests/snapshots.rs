@@ -126,6 +126,11 @@ fn snapshot_html_text_href_mismatch() {
 }
 
 #[test]
+fn snapshot_html_text_href_mismatch_bracket_host() {
+    snapshot_one("html-text-href-mismatch-bracket-host");
+}
+
+#[test]
 fn snapshot_html_remote_image_tracker() {
     snapshot_one("html-remote-image-tracker");
 }
