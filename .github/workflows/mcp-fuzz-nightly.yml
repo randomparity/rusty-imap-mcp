@@ -71,7 +71,9 @@ jobs:
           )
           MISSING=()
           for prop in "${EXPECTED_PROPERTIES[@]}"; do
-            if ! echo "$OUTPUT" | grep -qE "^test ${prop} \\.\\.\\. ok"; then
+            # Here-string, not `echo | grep -q`: under pipefail the echo can
+            # take SIGPIPE after grep matched and report a false miss (SC2337).
+            if ! grep -qE "^test ${prop} \\.\\.\\. ok" <<<"$OUTPUT"; then
               MISSING+=("$prop")
             fi
           done

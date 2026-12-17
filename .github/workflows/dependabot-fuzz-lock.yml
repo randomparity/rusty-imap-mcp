@@ -463,8 +463,10 @@ jobs:
           sed 's/^/  /' "$RUNNER_TEMP/status.txt"
           # Belt and braces: by construction only the saved lockfiles were
           # written back, so anything else here means an assumption broke.
-          if cut -c4- "$RUNNER_TEMP/status.txt" \
-              | grep -vqE '^((.*/)?fuzz|crates/[^/]+/tests/fixtures/[^/]+)/Cargo\.lock$'; then
+          # grep reads a here-string, not a pipe: under pipefail, cut taking
+          # SIGPIPE after grep matched would skip the refusal (SC2337).
+          if grep -vqE '^((.*/)?fuzz|crates/[^/]+/tests/fixtures/[^/]+)/Cargo\.lock$' \
+              <<<"$(cut -c4- "$RUNNER_TEMP/status.txt")"; then
             echo "::error::the tree carries changes outside the tracked fuzz" \
                  "and compiler-probe fixture lockfiles. Refusing to push."
             exit 1
