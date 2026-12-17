@@ -255,7 +255,8 @@ fn extract_domain_from_url(url: &str) -> Option<String> {
         Some((_user, h)) => h,
         None => host_with_userinfo,
     };
-    let host = host.split(':').next().unwrap_or(host);
+    // linkify 0.12 keeps a `[...]` group glued to a host (`example.com[1]`).
+    let host = host.split([':', '[']).next().unwrap_or(host);
     let host = host.strip_prefix("www.").unwrap_or(host);
     // cargo-mutants: known-equivalent — `||` vs `&&` here is observably
     // identical: `host.is_empty()` implies `!host.contains('.')`, so
@@ -617,6 +618,14 @@ mod tests {
         // The original-vs-mutated outputs differ on the trailing `>`.
         let result = super::extract_domain_from_address("Name <a@b.com>");
         assert_eq!(result, Some("b.com".to_string()));
+    }
+
+    #[test]
+    fn extract_domain_from_url_stops_at_bracket_after_host() {
+        assert_eq!(
+            extract_domain_from_url("https://p\u{0430}ypal.com[1]/login"),
+            Some("p\u{0430}ypal.com".to_string())
+        );
     }
 
     #[test]
