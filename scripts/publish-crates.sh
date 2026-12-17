@@ -93,11 +93,13 @@ already_published() {
 
 # True (0) when <crate>@<version> is visible in the sparse index (the surface a
 # dependent's verify build resolves against). All rimap-* names are 4+ chars.
+# A failed fetch is "not visible yet", so the caller keeps polling.
 index_has_version() {
-    local crate="$1" version="$2" prefix
+    local crate="$1" version="$2" prefix index
     prefix="${crate:0:2}/${crate:2:2}"
-    curl -sS -A "$USER_AGENT" "https://index.crates.io/${prefix}/${crate}" 2>/dev/null |
-        grep -qF "\"vers\":\"${version}\""
+    index="$(curl -sS -A "$USER_AGENT" "https://index.crates.io/${prefix}/${crate}" 2>/dev/null)" ||
+        return 1
+    grep -qF "\"vers\":\"${version}\"" <<<"$index"
 }
 
 # Classify a `cargo publish` result into an action: ok | skip | retry | fail.
@@ -109,9 +111,9 @@ publish_outcome() {
     local rc="$1" out="$2"
     if [ "$rc" -eq 0 ]; then
         echo "ok"
-    elif printf '%s' "$out" | grep -qiE 'already (exists|uploaded)'; then
+    elif grep -qiE 'already (exists|uploaded)' <<<"$out"; then
         echo "skip"
-    elif printf '%s' "$out" | grep -qiE '429|too many'; then
+    elif grep -qiE '429|too many' <<<"$out"; then
         echo "retry"
     else
         echo "fail"
