@@ -340,7 +340,9 @@ machete:
 check-no-openssl:
     #!/usr/bin/env bash
     set -euo pipefail
-    if cargo tree -i openssl-sys --all-features --target all 2>/dev/null | grep -q openssl-sys; then
+    # A here-string, not a pipe: under pipefail, `cargo tree | grep -q` fails
+    # when cargo takes SIGPIPE after grep matched (shellcheck SC2337).
+    if grep -q openssl-sys <<<"$(cargo tree -i openssl-sys --all-features --target all 2>/dev/null)"; then
         echo "::error::openssl-sys entered the build graph — rustls-only invariant broken"
         cargo tree -i openssl-sys --all-features --target all
         exit 1
