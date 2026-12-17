@@ -78,18 +78,10 @@ pub(super) fn count_img_with_src(document: &Html) -> usize {
         .count()
 }
 
-/// Collect an anchor's text for URL scanning, capped at
-/// [`MAX_ANCHOR_TEXT_SCAN`] bytes on a grapheme boundary.
-///
-/// Every Unicode whitespace character becomes U+0020 first: linkify treats
-/// some of them (U+00A0 since 0.12, U+3000) as part of a scheme-less domain
-/// start, which either hides the domain or welds the preceding word onto it.
-fn anchor_scan_text(anchor: ElementRef<'_>) -> String {
-    let joined = anchor.text().collect::<Vec<&str>>().join(" ");
-    let mut text: String = joined
-        .chars()
-        .map(|c| if c.is_whitespace() { ' ' } else { c })
-        .collect();
+/// Collect an anchor's text, capped at [`MAX_ANCHOR_TEXT_SCAN`] bytes on a
+/// grapheme boundary.
+fn anchor_text(anchor: ElementRef<'_>) -> String {
+    let mut text: String = anchor.text().collect::<Vec<&str>>().join(" ");
     // cargo-mutants: known-equivalent — `> with >=` here is observably
     // identical. At `text.len() == MAX_ANCHOR_TEXT_SCAN`,
     // `truncate_graphemes_in_place` is a no-op (its internal
@@ -100,6 +92,25 @@ fn anchor_scan_text(anchor: ElementRef<'_>) -> String {
         truncate_graphemes_in_place(&mut text, MAX_ANCHOR_TEXT_SCAN);
     }
     text
+}
+
+/// The copy of anchor text handed to linkify: Unicode whitespace and square
+/// brackets become U+0020.
+///
+/// linkify counts some whitespace (U+00A0 since 0.12, U+3000) as the start of
+/// a scheme-less domain, which hides the domain or welds the preceding word
+/// onto it. Since 0.12 it also keeps a `[...]` group in the host
+/// (`paypal.com[1]`, `[::1]paypal.com`), which then has no registrable domain.
+fn link_scan_view(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_whitespace() || c == '[' || c == ']' {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 /// Walk every `<a href>` and report cases where a URL-looking token in
@@ -121,20 +132,21 @@ pub(super) fn detect_mismatches(
         let Some(href) = anchor.value().attr("href") else {
             continue;
         };
-        let text = anchor_scan_text(anchor);
+        let text = anchor_text(anchor);
+        let scan = link_scan_view(&text);
         let Some(href_domain) = extract_registrable_domain(href) else {
             let has_url_text = finder
-                .links(&text)
+                .links(&scan)
                 .any(|l| l.kind() == &linkify::LinkKind::Url);
             if has_url_text {
                 unparsable_hrefs.push((href.to_string(), text.trim().to_string()));
             }
             continue;
         };
-        // The first URL can lack a registrable domain (a bracketed IPv6 or
-        // single-label host) while a later one names the spoofed domain.
+        // The first URL can lack a registrable domain (a single-label host)
+        // while a later one names the spoofed domain.
         let Some(text_domain) = finder
-            .links(&text)
+            .links(&scan)
             .filter(|l| l.kind() == &linkify::LinkKind::Url)
             .find_map(|l| extract_registrable_domain(l.as_str()))
         else {
@@ -362,16 +374,21 @@ mod mismatch_tests {
     }
 
     #[test]
-    fn detect_mismatches_flags_ipv6_url_text_under_unparsable_href() {
-        // linkify 0.12 recognises bracketed IPv6 hosts; 0.11 found no URL here.
+    fn detect_mismatches_reports_domain_glued_to_bracket_group() {
+        for text in [
+            "https://paypal.com[1]/login",
+            "paypal.com[::1]",
+            "https://[::1]paypal.com",
+        ] {
+            let (hits, _) = scan_anchor("https://evil.example", text);
+            assert_eq!(hits, paypal_vs_evil(), "anchor text {text:?}");
+        }
+    }
+
+    #[test]
+    fn detect_mismatches_ipv6_only_text_under_unparsable_href_is_not_url_text() {
         let (_, unparsable) = scan_anchor("https://noserver/path", "http://[2001:db8::1]/");
-        assert_eq!(
-            unparsable,
-            vec![(
-                "https://noserver/path".to_string(),
-                "http://[2001:db8::1]/".to_string()
-            )]
-        );
+        assert_eq!(unparsable, Vec::new());
     }
 
     #[test]
