@@ -1,0 +1,12 @@
+{
+  "description": "Anchor text whose spoofed domain is glued to a bracket group (https://paypal.com[1]/login) or follows U+00A0 (&nbsp;paypal.com) while href targets attacker.example. linkify 0.12 keeps the bracket group in the host and drops a scheme-less domain after U+00A0; both must still raise html_link_text_href_mismatch (#950).",
+  "expect": "ok",
+  "must_contain": [
+    "confirm your account"
+  ],
+  "must_not_contain": [],
+  "warning_codes": [
+    "html_link_text_href_mismatch"
+  ],
+  "forbidden_warning_codes": []
+}
