@@ -255,7 +255,12 @@ fn extract_domain_from_url(url: &str) -> Option<String> {
         Some((_user, h)) => h,
         None => host_with_userinfo,
     };
-    // linkify 0.12 keeps a `[...]` group glued to a host (`example.com[1]`).
+    // linkify 0.12 keeps a `[...]` group glued to a host, before it
+    // (`[::1]example.com`) or after it (`example.com[1]`).
+    let host = match host.strip_prefix('[') {
+        Some(rest) => rest.split_once(']').map_or("", |(_ipv6, after)| after),
+        None => host,
+    };
     let host = host.split([':', '[']).next().unwrap_or(host);
     let host = host.strip_prefix("www.").unwrap_or(host);
     // cargo-mutants: known-equivalent — `||` vs `&&` here is observably
@@ -626,6 +631,15 @@ mod tests {
             extract_domain_from_url("https://p\u{0430}ypal.com[1]/login"),
             Some("p\u{0430}ypal.com".to_string())
         );
+    }
+
+    #[test]
+    fn extract_domain_from_url_skips_bracket_group_before_host() {
+        assert_eq!(
+            extract_domain_from_url("https://[::1]p\u{0430}ypal.com/a"),
+            Some("p\u{0430}ypal.com".to_string())
+        );
+        assert_eq!(extract_domain_from_url("http://[2001:db8::1]:8080/x"), None);
     }
 
     #[test]
