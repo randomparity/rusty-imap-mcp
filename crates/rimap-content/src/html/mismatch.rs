@@ -362,9 +362,16 @@ mod mismatch_tests {
     }
 
     #[test]
-    fn detect_mismatches_ipv6_only_text_under_unparsable_href_is_not_url_text() {
+    fn detect_mismatches_flags_ipv6_url_text_under_unparsable_href() {
+        // linkify 0.12 recognises bracketed IPv6 hosts; 0.11 found no URL here.
         let (_, unparsable) = scan_anchor("https://noserver/path", "http://[2001:db8::1]/");
-        assert_eq!(unparsable, Vec::new());
+        assert_eq!(
+            unparsable,
+            vec![(
+                "https://noserver/path".to_string(),
+                "http://[2001:db8::1]/".to_string()
+            )]
+        );
     }
 
     #[test]
