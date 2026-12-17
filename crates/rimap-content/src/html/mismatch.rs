@@ -293,4 +293,57 @@ mod mismatch_tests {
         );
         assert_eq!(overflow, 2, "overflow must count the post-cap mismatches");
     }
+
+    /// `(text_domain, href_domain)` hits or `(href, text)` unparsable entries.
+    type Pairs = Vec<(String, String)>;
+
+    /// Run `detect_mismatches` over one anchor and return its hits plus the
+    /// unparsable-href list.
+    fn scan_anchor(href: &str, text: &str) -> (Pairs, Pairs) {
+        let document = Html::parse_document(&format!(
+            "<html><body><a href=\"{href}\">{text}</a></body></html>",
+        ));
+        let (hits, _overflow, unparsable) = detect_mismatches(&document);
+        let pairs = hits
+            .into_iter()
+            .map(|hit| (hit.text_domain, hit.href_domain))
+            .collect();
+        (pairs, unparsable)
+    }
+
+    fn paypal_vs_evil() -> Pairs {
+        vec![("paypal.com".to_string(), "evil.example".to_string())]
+    }
+
+    #[test]
+    fn detect_mismatches_reports_schemeless_domain_after_nbsp() {
+        let (hits, _) = scan_anchor("https://evil.example", "&nbsp;paypal.com");
+        assert_eq!(hits, paypal_vs_evil());
+    }
+
+    #[test]
+    fn detect_mismatches_url_followed_by_nbsp_is_missed() {
+        // linkify 0.11 folds U+00A0 and the following word into the host,
+        // which then has no registrable domain.
+        let (hits, _) = scan_anchor("https://evil.example", "https://paypal.com&nbsp;more");
+        assert_eq!(hits, Vec::new());
+    }
+
+    #[test]
+    fn detect_mismatches_checks_url_after_bracketed_ipv6_url() {
+        let (hits, _) = scan_anchor("https://evil.example", "http://[::1]/ https://paypal.com");
+        assert_eq!(hits, paypal_vs_evil());
+    }
+
+    #[test]
+    fn detect_mismatches_ipv6_only_text_under_unparsable_href_is_not_url_text() {
+        let (_, unparsable) = scan_anchor("https://noserver/path", "http://[2001:db8::1]/");
+        assert_eq!(unparsable, Vec::new());
+    }
+
+    #[test]
+    fn detect_mismatches_flags_nbsp_domain_text_under_unparsable_href() {
+        let (_, unparsable) = scan_anchor("https://noserver/path", "&nbsp;paypal.com");
+        assert_eq!(unparsable.len(), 1, "got {unparsable:?}");
+    }
 }
