@@ -618,4 +618,23 @@ mod tests {
         let result = super::extract_domain_from_address("Name <a@b.com>");
         assert_eq!(result, Some("b.com".to_string()));
     }
+
+    #[test]
+    fn audit_body_url_after_bracketed_ipv6_url_still_flagged() {
+        let body = "see http://[2001:db8::1]/x then https://p\u{0430}ypal.com/a";
+        let warnings = run_audit(&empty_meta(), body, &[]);
+        let mixed: Vec<_> = warnings
+            .iter()
+            .filter(|w| w.code == WarningCode::LookalikeMixedScript)
+            .map(|w| (w.detail.as_deref(), w.location.as_deref()))
+            .collect();
+        assert_eq!(
+            mixed,
+            vec![(
+                Some("domain=xn--pypal-4ve.com,unicode=p\u{0430}ypal.com"),
+                Some("body:text")
+            )],
+            "got {warnings:?}"
+        );
+    }
 }
