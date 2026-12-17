@@ -14,9 +14,14 @@ updates:
         update-types:
           - "minor"
           - "patch"
-      cargo-major:
-        update-types:
-          - "major"
+    # Major updates are deliberately ungrouped, so each arrives as its own PR
+    # and one blocked crate cannot hold back the rest.
+    ignore:
+      # Held at 0.12 until the other holders of `parking_lot` move:
+      # https://github.com/randomparity/rusty-imap-mcp/issues/948
+      # A `versions` ignore also suppresses security-update PRs into this range.
+      - dependency-name: "parking_lot"
+        versions: [">= 0.13"]
     commit-message:
       prefix: "deps"
       include: "scope"
@@ -45,6 +50,13 @@ updates:
   # `html-oracle` is excluded from the workspace (`exclude` in the root
   # Cargo.toml) and carries its own Cargo.lock, so the `/` cargo entry above
   # never updates it.
+  #
+  # Semver-major updates are ignored here. The oracle path-depends on
+  # `rimap-content` and `rimap-core`, so a cargo-incompatible bump of a shared
+  # dependency (for cargo that includes 0.y -> 0.(y+1)) rewrites the
+  # requirement in the root Cargo.toml while this entry updates only
+  # `html-oracle/Cargo.lock`, which leaves the root lockfile stale. Major
+  # bumps of the oracle's own dependencies are made by hand.
   - package-ecosystem: "cargo"
     directory: "/html-oracle"
     schedule:
@@ -56,6 +68,9 @@ updates:
       html-oracle-all:
         patterns:
           - "*"
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "deps(html-oracle)"
       include: "scope"
