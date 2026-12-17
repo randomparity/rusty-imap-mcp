@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use scraper::{Html, Selector};
+use scraper::{ElementRef, Html, Selector};
 
 use crate::html::MAX_ANCHOR_TEXT_SCAN;
 use crate::html::MAX_MISMATCH_HITS;
@@ -78,6 +78,30 @@ pub(super) fn count_img_with_src(document: &Html) -> usize {
         .count()
 }
 
+/// Collect an anchor's text for URL scanning, capped at
+/// [`MAX_ANCHOR_TEXT_SCAN`] bytes on a grapheme boundary.
+///
+/// Every Unicode whitespace character becomes U+0020 first: linkify treats
+/// some of them (U+00A0 since 0.12, U+3000) as part of a scheme-less domain
+/// start, which either hides the domain or welds the preceding word onto it.
+fn anchor_scan_text(anchor: ElementRef<'_>) -> String {
+    let joined = anchor.text().collect::<Vec<&str>>().join(" ");
+    let mut text: String = joined
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .collect();
+    // cargo-mutants: known-equivalent — `> with >=` here is observably
+    // identical. At `text.len() == MAX_ANCHOR_TEXT_SCAN`,
+    // `truncate_graphemes_in_place` is a no-op (its internal
+    // `grapheme_cut` returns `s.len()` and `String::truncate` does
+    // nothing when `new_len == len`), so the only case the operators
+    // differ on produces no mutation in `text`.
+    if text.len() > MAX_ANCHOR_TEXT_SCAN {
+        truncate_graphemes_in_place(&mut text, MAX_ANCHOR_TEXT_SCAN);
+    }
+    text
+}
+
 /// Walk every `<a href>` and report cases where a URL-looking token in
 /// the anchor text resolves to a different registrable domain than the
 /// `href` attribute.
@@ -97,17 +121,8 @@ pub(super) fn detect_mismatches(
         let Some(href) = anchor.value().attr("href") else {
             continue;
         };
+        let text = anchor_scan_text(anchor);
         let Some(href_domain) = extract_registrable_domain(href) else {
-            let mut text: String = anchor.text().collect::<Vec<&str>>().join(" ");
-            // cargo-mutants: known-equivalent — `> with >=` here is
-            // observably identical. At `text.len() == MAX_ANCHOR_TEXT_SCAN`,
-            // `truncate_graphemes_in_place` is a no-op (its internal
-            // `grapheme_cut` returns `s.len()` and `String::truncate`
-            // does nothing when `new_len == len`), so the only case the
-            // operators differ on produces no mutation in `text`.
-            if text.len() > MAX_ANCHOR_TEXT_SCAN {
-                truncate_graphemes_in_place(&mut text, MAX_ANCHOR_TEXT_SCAN);
-            }
             let has_url_text = finder
                 .links(&text)
                 .any(|l| l.kind() == &linkify::LinkKind::Url);
@@ -116,21 +131,13 @@ pub(super) fn detect_mismatches(
             }
             continue;
         };
-        let mut text: String = anchor.text().collect::<Vec<&str>>().join(" ");
-        // cargo-mutants: known-equivalent — `> with >=` is observably
-        // identical here for the same reason as the unparsable-branch
-        // truncation above: `truncate_graphemes_in_place` is a no-op at
-        // `text.len() == MAX_ANCHOR_TEXT_SCAN`.
-        if text.len() > MAX_ANCHOR_TEXT_SCAN {
-            truncate_graphemes_in_place(&mut text, MAX_ANCHOR_TEXT_SCAN);
-        }
-        let mut link_iter = finder
+        // The first URL can lack a registrable domain (a bracketed IPv6 or
+        // single-label host) while a later one names the spoofed domain.
+        let Some(text_domain) = finder
             .links(&text)
-            .filter(|l| l.kind() == &linkify::LinkKind::Url);
-        let Some(link) = link_iter.next() else {
-            continue;
-        };
-        let Some(text_domain) = extract_registrable_domain(link.as_str()) else {
+            .filter(|l| l.kind() == &linkify::LinkKind::Url)
+            .find_map(|l| extract_registrable_domain(l.as_str()))
+        else {
             continue;
         };
         if text_domain.eq_ignore_ascii_case(&href_domain) {
@@ -322,11 +329,30 @@ mod mismatch_tests {
     }
 
     #[test]
-    fn detect_mismatches_url_followed_by_nbsp_is_missed() {
-        // linkify 0.11 folds U+00A0 and the following word into the host,
-        // which then has no registrable domain.
+    fn detect_mismatches_reports_url_followed_by_nbsp() {
         let (hits, _) = scan_anchor("https://evil.example", "https://paypal.com&nbsp;more");
-        assert_eq!(hits, Vec::new());
+        assert_eq!(hits, paypal_vs_evil());
+    }
+
+    #[test]
+    fn detect_mismatches_reports_schemeless_domain_after_word_and_nbsp() {
+        let (hits, _) = scan_anchor("https://evil.example", "Visit&nbsp;paypal.com");
+        assert_eq!(hits, paypal_vs_evil());
+    }
+
+    #[test]
+    fn detect_mismatches_reports_schemeless_domain_after_ideographic_space() {
+        let (hits, _) = scan_anchor("https://evil.example", "Visit\u{3000}paypal.com");
+        assert_eq!(hits, paypal_vs_evil());
+    }
+
+    #[test]
+    fn detect_mismatches_checks_url_after_unregistrable_url() {
+        let (hits, _) = scan_anchor(
+            "https://evil.example",
+            "http://localhost/ https://paypal.com",
+        );
+        assert_eq!(hits, paypal_vs_evil());
     }
 
     #[test]
