@@ -89,8 +89,9 @@ jobs:
       # Enforce the rustls-only invariant: OpenSSL is pinned in Cargo.lock via
       # dbus-secret-service's `vendored` -> `openssl?/vendored` weak edge, but
       # must never enter the build graph. Mirrors `just check-no-openssl`.
-      # grep reads a here-string, not a pipe: under pipefail, `cargo tree |
-      # grep -q` fails when cargo takes SIGPIPE after grep matched (SC2337).
+      # grep reads a here-string, not a pipe, so only grep's status decides.
+      # This step runs without pipefail, but under pipefail (as in the just
+      # recipe) a SIGPIPE'd `cargo tree` would flip the result (SC2337).
       - name: Assert OpenSSL stays out of the build graph
         run: |
           if grep -q openssl-sys <<<"$(cargo tree -i openssl-sys --all-features --target all 2>/dev/null)"; then
