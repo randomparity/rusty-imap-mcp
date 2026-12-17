@@ -57,6 +57,10 @@ updates:
   # requirement in the root Cargo.toml while this entry updates only
   # `html-oracle/Cargo.lock`, which leaves the root lockfile stale. Major
   # bumps of the oracle's own dependencies are made by hand.
+  #
+  # An `update-types` ignore binds version updates only. If Dependabot security
+  # updates are enabled for this repository, a security update on this entry
+  # can still produce the root-manifest edit.
   - package-ecosystem: "cargo"
     directory: "/html-oracle"
     schedule:
