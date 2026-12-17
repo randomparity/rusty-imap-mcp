@@ -94,7 +94,8 @@ jobs:
       # recipe) a SIGPIPE'd `cargo tree` would flip the result (SC2337).
       - name: Assert OpenSSL stays out of the build graph
         run: |
-          if grep -q openssl-sys <<<"$(cargo tree -i openssl-sys --all-features --target all 2>/dev/null)"; then
+          if grep -q openssl-sys \
+              <<<"$(cargo tree -i openssl-sys --all-features --target all 2>/dev/null)"; then
             echo "::error::openssl-sys entered the build graph — rustls-only invariant broken"
             cargo tree -i openssl-sys --all-features --target all
             exit 1
