@@ -30,7 +30,7 @@ const PARSER_MAX_DEPTH: usize = 64;
 /// `mail-parser` 1.0's per-field parameter budget for Content-Type and
 /// Content-Disposition. Past it the parser drops parameters (`boundary`,
 /// `filename`, `charset`) without setting any part flag.
-const PARSER_MAX_PARAMS: usize = 1_000;
+pub(crate) const PARSER_MAX_PARAMS: usize = 1_000;
 
 /// Sentinel returned when `mail-parser` panics on the input. Distinct
 /// from `Option::None`, which means the parser cleanly rejected the
@@ -41,6 +41,12 @@ const PARSER_MAX_PARAMS: usize = 1_000;
 pub(crate) struct ParserPanic;
 
 /// Run `MessageParser::default().parse(raw)` inside `catch_unwind`.
+///
+/// mail-parser 1.0 drops headers, parameters and parts past its own limits
+/// without failing, so a caller must run [`enforce_parser_limits`] on the
+/// result before reading it, or use [`parse_within_limits`]. The
+/// `parse_callers_enforce_parser_limits` test checks this for every source
+/// file in the crate.
 ///
 /// On a caught panic, emit a structured `tracing::error!` carrying the
 /// input length and the first 16 hex chars of `sha256(raw)` (never the
@@ -340,5 +346,50 @@ mod tests {
             record.contains("input_sha256_prefix="),
             "expected input_sha256_prefix field, got: {record:?}",
         );
+    }
+
+    #[expect(clippy::unwrap_used, reason = "test walks its own crate sources")]
+    fn non_test_sources(dir: &std::path::Path, out: &mut Vec<(std::path::PathBuf, String)>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                non_test_sources(&path, out);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                let production = text.split("#[cfg(test)]").next().unwrap_or("").to_string();
+                out.push((path, production));
+            }
+        }
+    }
+
+    /// Guards against a new caller reading a parse result whose parts the
+    /// parser silently dropped past one of its limits.
+    #[test]
+    fn parse_callers_enforce_parser_limits() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        non_test_sources(&src, &mut files);
+        assert!(
+            files.len() > 10,
+            "source walk found too few files: {}",
+            files.len()
+        );
+        for (path, text) in files {
+            if path.ends_with("parse/safe_parser.rs") {
+                continue;
+            }
+            assert!(
+                !text.contains("MessageParser"),
+                "{} constructs MessageParser outside safe_parser",
+                path.display()
+            );
+            if text.contains("safe_parse(") {
+                assert!(
+                    text.contains("enforce_parser_limits("),
+                    "{} calls safe_parse without enforce_parser_limits",
+                    path.display()
+                );
+            }
+        }
     }
 }
