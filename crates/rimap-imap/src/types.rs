@@ -208,7 +208,7 @@ pub struct MoveResult {
     /// Why `new_uid` is `None`, if applicable.
     ///
     /// Currently always `Some("async_imap_copyuid_unavailable")` when
-    /// `new_uid` is `None` — async-imap 0.11.2 does not expose
+    /// `new_uid` is `None` — async-imap (0.11.2 through 0.12.0) does not expose
     /// `ResponseCode::CopyUid`, so the UIDPLUS COPYUID response code is
     /// never captured. A follow-up issue (#96) tracks wiring COPYUID
     /// capture once upstream exposes it.
@@ -220,7 +220,7 @@ pub struct MoveResult {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppendResult {
     /// UID assigned by the server. `None` if the server lacks UIDPLUS.
-    /// async-imap 0.11's `append()` does not expose the APPENDUID
+    /// async-imap's `append()` (through 0.12.0) does not expose the APPENDUID
     /// response code, so this is always `None` for now.
     pub uid: Option<Uid>,
 }
