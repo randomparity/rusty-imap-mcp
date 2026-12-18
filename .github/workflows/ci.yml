@@ -223,13 +223,18 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.98.0) # zizmor: ignore[superfluous-actions]
         with:
           toolchain: 1.98.0
-      - name: Fail unless the active compiler is the MSRV
+      - name: Fail unless the active compiler is the workspace rust-version
         run: |
+          floor="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
           active="$(rustc --version)"
-          echo "$active"
+          echo "rust-version=$floor RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN active=$active"
+          if [ -z "$floor" ] || [ "$floor" != "$RUSTUP_TOOLCHAIN" ]; then
+            echo "::error::RUSTUP_TOOLCHAIN ($RUSTUP_TOOLCHAIN) must equal Cargo.toml rust-version ($floor)"
+            exit 1
+          fi
           case "$active" in
-            "rustc $RUSTUP_TOOLCHAIN "*) ;;
-            *) echo "::error::expected rustc $RUSTUP_TOOLCHAIN, got: $active"; exit 1 ;;
+            "rustc $floor "*) ;;
+            *) echo "::error::expected rustc $floor, got: $active"; exit 1 ;;
           esac
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
@@ -490,8 +495,8 @@ jobs:
         with:
           persist-credentials: false
       # Pinned like every other job here, and matching the crate's
-      # `rust-version`. The nightly floats on `stable`; a required gate should
-      # not go red because a new stable landed.
+      # `rust-version`. The nightly asks for `stable`, but rust-toolchain.toml
+      # outranks that input, so both run on the pinned dev toolchain.
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.100.1) # zizmor: ignore[superfluous-actions]
         with:
           toolchain: 1.100.1

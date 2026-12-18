@@ -165,7 +165,11 @@ setup:
     # the version floor. `head -1`: `cargo nextest --version` prints five
     # lines (release/commit-hash/commit-date/host besides the version line);
     # without it awk emits $2 of every line instead of just the version.
-    nextest_ver="$(cargo nextest --version 2>/dev/null | head -1 | awk '{print $2}')"
+    # Guarded so a missing tool yields an empty version (and the install path)
+    # instead of aborting the recipe under `set -o pipefail`.
+    if ! nextest_ver="$(cargo nextest --version 2>/dev/null | head -1 | awk '{print $2}')"; then
+        nextest_ver=""
+    fi
     if [ -z "$nextest_ver" ] || ! printf '%s\n%s\n' "{{NEXTEST_MIN}}" "$nextest_ver" | sort -V -C; then
         echo "installing/upgrading cargo-nextest to >= {{NEXTEST_MIN}} (have: ${nextest_ver:-none})"
         cargo install --locked cargo-nextest
@@ -175,7 +179,9 @@ setup:
     # `just ci` and the gate agree on which lints are in force. Reinstalls on
     # any other version: an older one cannot read the pinned toolchain's
     # rustdoc JSON.
-    semver_checks_ver="$(cargo semver-checks --version 2>/dev/null | awk '{print $2}')"
+    if ! semver_checks_ver="$(cargo semver-checks --version 2>/dev/null | awk '{print $2}')"; then
+        semver_checks_ver=""
+    fi
     if [ "$semver_checks_ver" != "{{SEMVER_CHECKS_VERSION}}" ]; then
         echo "installing cargo-semver-checks {{SEMVER_CHECKS_VERSION}} (have: ${semver_checks_ver:-none})"
         cargo install --locked --force cargo-semver-checks --version {{SEMVER_CHECKS_VERSION}}
