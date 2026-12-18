@@ -1,6 +1,10 @@
 //! Expose MIME part bodies by IMAP RFC 3501 part ID without leaking
 //! the `mail_parser` type surface across the rimap-content boundary.
 
+use std::borrow::Cow;
+
+use mail_parser::{MessagePart, PartKind};
+
 use crate::error::ContentError;
 
 /// A single decoded MIME part, identified by RFC 3501 part number.
@@ -39,29 +43,17 @@ pub fn walk_attachment_parts(raw: &[u8]) -> Result<Vec<RawPart>, ContentError> {
             reason: "failed to parse RFC 5322 message".into(),
         })?;
 
-    let root = parsed
-        .parts
-        .first()
-        .ok_or_else(|| ContentError::Malformed {
-            reason: "message has no parts".into(),
-        })?;
-
+    let root = parsed.root().root_part();
     let mut out = Vec::new();
     if root.is_multipart() {
-        walk(&parsed, 0, "", &mut out, 0)?;
+        walk(&root, "", &mut out, 0);
     } else {
-        out.push(part_to_raw(&parsed, 0, "1")?);
+        out.push(part_to_raw(&root, "1"));
     }
     Ok(out)
 }
 
-fn walk(
-    msg: &mail_parser::Message<'_>,
-    part_idx: usize,
-    prefix: &str,
-    out: &mut Vec<RawPart>,
-    depth: u32,
-) -> Result<(), ContentError> {
+fn walk(part: &MessagePart<'_>, prefix: &str, out: &mut Vec<RawPart>, depth: u32) {
     // cargo-mutants: known-equivalent — `> with ==` and `> with >=` are
     // observably indistinguishable for any mail_parser-reachable input.
     // Per `crates/rimap-content/src/parse/mod.rs`, `parse_message` already
@@ -72,17 +64,10 @@ fn walk(
     // `>=` only at `depth in [64, max-tree-depth]`; both ranges are
     // unreachable.
     if depth > MAX_MIME_DEPTH {
-        return Ok(());
+        return;
     }
-    let part = msg
-        .parts
-        .get(part_idx)
-        .ok_or_else(|| ContentError::Malformed {
-            reason: format!("sub_parts index {part_idx} outside msg.parts"),
-        })?;
-
-    if let Some(children) = part.sub_parts() {
-        for (i, &child_idx) in children.iter().enumerate() {
+    if part.is_multipart() {
+        for (i, child) in part.children().enumerate() {
             let num = i + 1;
             let child_id = if prefix.is_empty() {
                 num.to_string()
@@ -95,31 +80,17 @@ fn walk(
             // forever, but mail_parser-reachable trees have finite depth
             // (capped well below the 64 defensive cap by `parse_message`),
             // so both `+ 1` and `* 1` walk to the same set of leaves
-            // before recursion bottoms out on `sub_parts() == None`.
-            walk(msg, child_idx as usize, &child_id, out, depth + 1)?;
+            // before recursion bottoms out on a non-multipart part.
+            walk(&child, &child_id, out, depth + 1);
         }
     } else {
-        let part_id = if prefix.is_empty() {
-            "1".to_string()
-        } else {
-            prefix.to_string()
-        };
-        out.push(part_to_raw(msg, part_idx, &part_id)?);
+        let part_id = if prefix.is_empty() { "1" } else { prefix };
+        out.push(part_to_raw(part, part_id));
     }
-    Ok(())
 }
 
-fn part_to_raw(
-    msg: &mail_parser::Message<'_>,
-    idx: usize,
-    part_id: &str,
-) -> Result<RawPart, ContentError> {
-    use mail_parser::MimeHeaders;
-
-    let part = msg.parts.get(idx).ok_or_else(|| ContentError::Malformed {
-        reason: format!("part index {idx} outside msg.parts"),
-    })?;
-    let body = part.contents().to_vec();
+fn part_to_raw(part: &MessagePart<'_>, part_id: &str) -> RawPart {
+    let body = part_contents(part).into_owned();
     let content_type = if let Some(ct) = part.content_type() {
         let main = ct.ctype().to_lowercase();
         let sub = ct
@@ -130,12 +101,29 @@ fn part_to_raw(
         "application/octet-stream".to_string()
     };
     let filename = part.attachment_name().map(String::from);
-    Ok(RawPart {
+    RawPart {
         part_id: part_id.to_string(),
         body,
         content_type,
         filename,
-    })
+    }
+}
+
+/// The decoded contents of a part, as mail-parser 0.11's `contents()`
+/// returned them: charset-decoded text for text and HTML parts,
+/// transfer-decoded bytes for binary parts, the nested message's raw
+/// bytes for `message/rfc822`, and nothing for a multipart.
+fn part_contents<'m>(part: &MessagePart<'m>) -> Cow<'m, [u8]> {
+    match part.kind() {
+        PartKind::Text | PartKind::Html => match part.text() {
+            Some(Cow::Borrowed(text)) => Cow::Borrowed(text.as_bytes()),
+            Some(Cow::Owned(text)) => Cow::Owned(text.into_bytes()),
+            None => Cow::Borrowed(&[]),
+        },
+        PartKind::Binary | PartKind::InlineBinary => part.decoded(),
+        PartKind::Message(nested) => Cow::Borrowed(nested.raw()),
+        PartKind::Multipart => Cow::Borrowed(&[]),
+    }
 }
 
 #[cfg(test)]

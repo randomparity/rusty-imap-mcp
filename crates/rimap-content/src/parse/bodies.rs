@@ -1,6 +1,6 @@
 //! Text / HTML body extraction and MIME-depth enforcement.
 
-use mail_parser::{Message, PartType};
+use mail_parser::{Message, MessagePart, PartId, PartKind};
 
 use crate::error::ContentError;
 use crate::html;
@@ -21,7 +21,7 @@ pub(super) struct BodyExtraction {
     pub(super) body_truncated: bool,
 }
 
-/// Walk `message.text_body`, enforce MIME limits, and sanitize each
+/// Walk `message.text_body()`, enforce MIME limits, and sanitize each
 /// part into a `BodyExtraction`. Emits `ParseBodyTruncated` on any
 /// part whose raw byte length exceeds `MAX_BODY_BYTES`; terminal
 /// `LimitExceeded` errors for part count or depth overflow.
@@ -29,7 +29,11 @@ pub(super) fn extract_bodies(
     message: &Message<'_>,
     warnings: &mut Vec<SecurityWarning>,
 ) -> Result<BodyExtraction, ContentError> {
-    let part_count = message.parts.len();
+    // Root-message parts only: mail-parser 0.11 kept a nested message's
+    // parts inside its `message/rfc822` part, and the limit counts what
+    // 0.11 counted. Nested parts stay bounded by mail-parser's own part
+    // limit and by `MAX_MIME_DEPTH`.
+    let part_count = message.root().parts().count();
     if part_count > MAX_MIME_PARTS {
         warnings.push(SecurityWarning::at(
             WarningCode::ParseMimePartCountExceeded,
@@ -44,34 +48,31 @@ pub(super) fn extract_bodies(
 
     check_mime_depth(message, warnings)?;
 
-    // Determine the part id of the first HTML body so only one HTML
-    // part per message flows through `html::sanitize`. mail-parser 0.11
-    // exposes html bodies via `message.html_body: Vec<MessagePartId>`
-    // (MessagePartId = u32).
-    let primary_html_part_id: Option<usize> = message.html_body.first().map(|id| *id as usize);
+    // Determine the first HTML body part so only one HTML part per
+    // message flows through `html::sanitize`.
+    let primary_html_part = message.html_body().next();
+    let primary_html_part_id: Option<PartId> = primary_html_part.map(|part| part.id());
 
     let mut state = BodyWalkState::default();
 
-    for (idx, &part_id) in message.text_body.iter().enumerate() {
-        let Some(part) = message.parts.get(part_id as usize) else {
-            continue;
-        };
-        match &part.body {
-            PartType::Text(s) => {
-                let raw_bytes = s.as_bytes();
-                decode_text_part(part, raw_bytes, idx, &mut state, warnings);
+    for (idx, part) in message.text_body().enumerate() {
+        match part.kind() {
+            PartKind::Text => {
+                let text = part.text().unwrap_or_default();
+                decode_text_part(&part, text.as_bytes(), idx, &mut state, warnings);
             }
-            PartType::Html(cow) => {
-                let is_primary = primary_html_part_id == Some(part_id as usize);
+            PartKind::Html => {
+                let is_primary = primary_html_part_id == Some(part.id());
                 if !is_primary {
                     continue;
                 }
-                sanitize_html_part(part, cow.as_bytes(), &mut state, warnings)?;
+                let html = part.text().unwrap_or_default();
+                sanitize_html_part(&part, html.as_bytes(), &mut state, warnings)?;
             }
-            PartType::Message(_)
-            | PartType::Binary(_)
-            | PartType::InlineBinary(_)
-            | PartType::Multipart(_) => continue,
+            PartKind::Message(_)
+            | PartKind::Binary
+            | PartKind::InlineBinary
+            | PartKind::Multipart => continue,
         }
         if state.total_bytes >= MAX_TOTAL_BODY_BYTES {
             state.body_truncated = true;
@@ -84,7 +85,7 @@ pub(super) fn extract_bodies(
         }
     }
 
-    surface_alternative_html(message, primary_html_part_id, &mut state, warnings)?;
+    surface_alternative_html(primary_html_part, &mut state, warnings)?;
 
     Ok(BodyExtraction {
         primary_text: state.primary_text.unwrap_or_default(),
@@ -112,7 +113,7 @@ struct BodyWalkState {
 /// and pushing any new warnings (including `ParseBodyTruncated` when
 /// the raw part exceeds [`MAX_BODY_BYTES`]).
 fn decode_text_part(
-    part: &mail_parser::MessagePart<'_>,
+    part: &MessagePart<'_>,
     raw_bytes: &[u8],
     idx: usize,
     state: &mut BodyWalkState,
@@ -149,7 +150,7 @@ fn decode_text_part(
 /// On `ContentError::LimitExceeded`: emits a `ParseBodyTruncated`
 /// warning at `body:html` and continues. Other errors propagate.
 fn sanitize_html_part(
-    part: &mail_parser::MessagePart<'_>,
+    part: &MessagePart<'_>,
     raw_bytes: &[u8],
     state: &mut BodyWalkState,
     warnings: &mut Vec<SecurityWarning>,
@@ -198,12 +199,11 @@ fn sanitize_html_part(
 /// surfaced (HTML-only messages, where the part is in `text_body`), or
 /// when the aggregate body budget is already exhausted.
 fn surface_alternative_html(
-    message: &Message<'_>,
-    primary_html_part_id: Option<usize>,
+    primary_html_part: Option<MessagePart<'_>>,
     state: &mut BodyWalkState,
     warnings: &mut Vec<SecurityWarning>,
 ) -> Result<(), ContentError> {
-    let Some(part_id) = primary_html_part_id else {
+    let Some(part) = primary_html_part else {
         return Ok(());
     };
     if state.body_html.is_some() || state.body_truncated {
@@ -212,18 +212,15 @@ fn surface_alternative_html(
     if state.total_bytes >= MAX_TOTAL_BODY_BYTES {
         return Ok(());
     }
-    let Some(part) = message.parts.get(part_id) else {
+    let PartKind::Html = part.kind() else {
         return Ok(());
     };
-    let PartType::Html(cow) = &part.body else {
-        return Ok(());
-    };
-    sanitize_html_part(part, cow.as_bytes(), state, warnings)
+    let html = part.text().unwrap_or_default();
+    sanitize_html_part(&part, html.as_bytes(), state, warnings)
 }
 
 /// Read the `charset` attribute off a part's Content-Type header.
-pub(super) fn part_charset(part: &mail_parser::MessagePart<'_>) -> Option<String> {
-    use mail_parser::MimeHeaders as _;
+pub(super) fn part_charset(part: &MessagePart<'_>) -> Option<String> {
     part.content_type()
         .and_then(|ct| ct.attribute("charset"))
         .map(str::to_string)
@@ -251,35 +248,28 @@ fn check_mime_depth(
 
 /// Walk the MIME tree from part 0 and return the maximum depth.
 fn compute_max_depth(message: &Message<'_>) -> usize {
-    debug_assert!(
-        message.parts.len() <= MAX_MIME_PARTS,
-        "compute_max_depth must only be called after MAX_MIME_PARTS enforcement"
-    );
-    depth_recursive(message, 0, 1)
+    depth_recursive(&message.root().root_part(), 1)
 }
 
-/// Recursive helper used by [`compute_max_depth`]; visits `part_id`
-/// at level `current` and returns the deepest level reachable.
-fn depth_recursive(message: &Message<'_>, part_id: usize, current: usize) -> usize {
+/// Recursive helper used by [`compute_max_depth`]; visits `part` at
+/// level `current` and returns the deepest level reachable. A nested
+/// message counts one level and is not descended into, as with
+/// mail-parser 0.11, whose nested messages were opaque parts.
+fn depth_recursive(part: &MessagePart<'_>, current: usize) -> usize {
     // Defensive short-circuit: bound recursion independently of any
     // mail-parser tree invariant. If current already exceeds
     // MAX_MIME_DEPTH, the caller will reject; no need to walk deeper.
     if current > MAX_MIME_DEPTH {
         return current;
     }
-    let Some(part) = message.parts.get(part_id) else {
-        return current;
-    };
-    match &part.body {
-        PartType::Multipart(child_ids) => child_ids
-            .iter()
-            .map(|&child_id| depth_recursive(message, child_id as usize, current + 1))
+    match part.kind() {
+        PartKind::Multipart => part
+            .children()
+            .map(|child| depth_recursive(&child, current + 1))
             .max()
             .unwrap_or(current),
-        PartType::Message(_) => current + 1,
-        PartType::Text(_) | PartType::Html(_) | PartType::Binary(_) | PartType::InlineBinary(_) => {
-            current
-        }
+        PartKind::Message(_) => current + 1,
+        PartKind::Text | PartKind::Html | PartKind::Binary | PartKind::InlineBinary => current,
     }
 }
 
@@ -340,8 +330,8 @@ mod bodies_tests {
                     \r\n\
                     body";
         let message = MessageParser::default().parse(raw).unwrap();
-        let part = message.parts.first().expect("a single text/plain part");
-        let charset = part_charset(part).expect("Content-Type's charset attribute populates");
+        let part = message.parts().next().expect("a single text/plain part");
+        let charset = part_charset(&part).expect("Content-Type's charset attribute populates");
         assert_eq!(charset, "iso-8859-1");
     }
 
