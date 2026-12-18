@@ -20,7 +20,7 @@ Scope boundaries (defer elsewhere):
 `rusty-imap-mcp` is a Rust 2024-edition workspace with seven member crates and a clearly stated philosophy from `AGENTS.md`:
 
 - **Exact-pinned workspace dependencies.** `[workspace.dependencies]` is the single source of truth; member crates inherit with `foo = { workspace = true }` and must not declare versions directly.
-- **Dev toolchain pinned** at Rust 1.94.0; MSRV pinned at 1.85.1.
+- **Dev toolchain pinned** at Rust 1.100.1; MSRV pinned at 1.98.0.
 - **`cargo deny check` runs in CI** (`just deny`) and must be clean for advisories, licenses, bans, and sources.
 - **No runtime dependencies added without explicit scope approval.** Every dependency is attack surface and maintenance burden.
 - **`rustls` is the TLS stack by policy.** `native-tls` / `openssl` / `openssl-sys` creeping into the dep graph is a regression.

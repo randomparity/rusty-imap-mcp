@@ -12,7 +12,7 @@
   <a href="https://github.com/randomparity/rusty-imap-mcp/actions/workflows/ci.yml"><img src="https://github.com/randomparity/rusty-imap-mcp/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="https://github.com/randomparity/rusty-imap-mcp/releases"><img src="https://img.shields.io/github/v/release/randomparity/rusty-imap-mcp" alt="Latest release"></a>
   <a href="https://github.com/randomparity/rusty-imap-mcp/blob/main/LICENSE-MIT"><img src="https://img.shields.io/badge/license-MIT%20%2F%20Apache--2.0-blue" alt="MIT or Apache-2.0 license"></a>
-  <a href="https://github.com/randomparity/rusty-imap-mcp/blob/main/rust-toolchain.toml"><img src="https://img.shields.io/badge/MSRV-1.88.0-orange" alt="MSRV 1.88.0"></a>
+  <a href="https://github.com/randomparity/rusty-imap-mcp/blob/main/rust-toolchain.toml"><img src="https://img.shields.io/badge/MSRV-1.98.0-orange" alt="MSRV 1.98.0"></a>
 </p>
 
 ## Email is untrusted input
@@ -67,7 +67,7 @@ Packages, release tarballs, checksums, and provenance attestations are available
 cargo install rimap-server --locked --bin rusty-imap-mcp
 ```
 
-Rust 1.88.0 or newer is required for a source build. Linux source builds also need the system
+Rust 1.98.0 or newer is required for a source build. Linux source builds also need the system
 D-Bus development package. See [Installation options](#installation-options) for package and
 verification details.
 
@@ -257,7 +257,7 @@ The binary is written to `target/release/rusty-imap-mcp`.
 
 ## Development
 
-The workspace uses Rust 1.94.0 for development and verifies Rust 1.88.0 as its MSRV. Repository
+The workspace uses Rust 1.100.1 for development and verifies Rust 1.98.0 as its MSRV. Repository
 checks are wrapped in `just` so local and CI commands stay aligned:
 
 ```bash

@@ -36,7 +36,7 @@ Run every item on each review. A gap is a finding.
 ### 4. Supported versions
 
 - Does the supported-versions table match the actual release cadence?
-- Is the MSRV commitment reflected? (currently 1.88.0, in `[workspace.package]`)
+- Is the MSRV commitment reflected? (currently 1.98.0, in `[workspace.package]`)
 - Post-v1: does the table list specific version ranges?
 
 ### 5. Security contact identity
