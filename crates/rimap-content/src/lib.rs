@@ -41,13 +41,11 @@ pub use unicode::{
 /// Thin wrapper around `mail_parser` so tool handlers do not need to
 /// depend on `mail_parser` directly just to read one header off a
 /// freshly-built message. Returns `None` when the input is not
-/// parseable or when no `Message-ID` header is present.
+/// parseable, trips a parser limit, or has no `Message-ID` header.
 #[must_use]
 pub fn extract_message_id(raw: &[u8]) -> Option<String> {
-    crate::parse::safe_parser::safe_parse(raw)
-        .ok()
-        .flatten()
-        .and_then(|m| m.message_id().map(ToString::to_string))
+    let message = crate::parse::safe_parser::parse_within_limits(raw)?;
+    message.message_id().map(ToString::to_string)
 }
 
 /// Extract the RFC 2047-decoded `Subject` from raw RFC 5322 bytes via the
@@ -61,14 +59,11 @@ pub fn extract_message_id(raw: &[u8]) -> Option<String> {
 /// carries no or a blank `Subject`.
 #[must_use]
 pub fn extract_subject(raw: &[u8]) -> Option<String> {
-    crate::parse::safe_parser::safe_parse(raw)
-        .ok()
-        .flatten()
-        .and_then(|m| {
-            m.subject()
-                .filter(|subject| !subject.is_empty())
-                .map(ToString::to_string)
-        })
+    let message = crate::parse::safe_parser::parse_within_limits(raw)?;
+    message
+        .subject()
+        .filter(|subject| !subject.is_empty())
+        .map(ToString::to_string)
 }
 
 /// Sanitized outbound HTML plus the warnings raised while stripping it.

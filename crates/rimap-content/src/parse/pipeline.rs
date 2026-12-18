@@ -97,6 +97,7 @@ fn parse_message_inner(
             reason: "mail-parser rejected byte stream".to_string(),
         })?;
 
+    safe_parser::enforce_parser_limits(&message, &mut warnings)?;
     enforce_header_count(&message, &mut warnings)?;
 
     let mut meta = extract_meta(&message, original_size_bytes, &mut warnings);
@@ -765,6 +766,86 @@ mod tests {
         raw.push_str("--IN--\r\n--OUT--\r\n");
         let content = parse_message(raw.as_bytes()).unwrap();
         assert_eq!(content.untrusted.body_text.trim(), "outer");
+    }
+
+    /// A message that trips one of mail-parser's own limits. `kind` names
+    /// the `LimitExceeded` kind `parse_message` must fail with.
+    fn assert_parser_limit(raw: &[u8], kind: &str) {
+        let err = parse_message(raw).unwrap_err();
+        let ContentError::LimitExceeded { kind: got, .. } = err else {
+            panic!("expected LimitExceeded {kind}, got {err:?}");
+        };
+        assert_eq!(got, kind);
+    }
+
+    /// A root multipart holding one `message/rfc822` part whose nested
+    /// multipart has `leaves` text parts, followed by a root text part.
+    fn nested_parts_message(leaves: usize) -> Vec<u8> {
+        use std::fmt::Write as _;
+        let mut raw = String::from(
+            "From: a@example\r\nContent-Type: multipart/mixed; boundary=\"OUT\"\r\n\r\n\
+             --OUT\r\nContent-Type: message/rfc822\r\n\r\n\
+             From: b@example\r\nContent-Type: multipart/mixed; boundary=\"IN\"\r\n\r\n",
+        );
+        for i in 0..leaves {
+            write!(raw, "--IN\r\n\r\nleaf{i}\r\n").unwrap();
+        }
+        raw.push_str("--IN--\r\n--OUT\r\nContent-Type: text/plain\r\n\r\nafter\r\n--OUT--\r\n");
+        raw.into_bytes()
+    }
+
+    #[test]
+    fn parse_rejects_header_block_over_parser_limit() {
+        let mut raw = Vec::from(&b"From: a@example\r\nSubject: s\r\nX-Pad: "[..]);
+        raw.resize(raw.len() + 1_100_000, b'a');
+        raw.extend_from_slice(b"\r\n\r\nbody");
+        assert_parser_limit(&raw, "parser_header_limit");
+    }
+
+    #[test]
+    fn parse_rejects_truncated_header_block_over_parser_limit() {
+        use std::fmt::Write as _;
+        let mut raw = String::new();
+        for i in 0..=MAX_HEADER_COUNT + 44 {
+            writeln!(raw, "X-Pad-{i}: {}\r", "p".repeat(6000)).unwrap();
+        }
+        raw.push_str("From: a@example\r\nSubject: hidden\r\n\r\nbody");
+        assert_parser_limit(raw.as_bytes(), "parser_header_limit");
+    }
+
+    #[test]
+    fn parse_rejects_part_header_count_over_parser_limit() {
+        let mut raw = String::from(
+            "From: a@example\r\nContent-Type: multipart/mixed; boundary=\"B\"\r\n\r\n--B\r\n",
+        );
+        for _ in 0..70_000 {
+            raw.push_str("X-P: x\r\n");
+        }
+        raw.push_str("\r\nfirst\r\n--B\r\nContent-Type: application/pdf\r\n\r\n%PDF\r\n--B--\r\n");
+        assert_parser_limit(raw.as_bytes(), "parser_header_limit");
+    }
+
+    #[test]
+    fn parse_rejects_nested_parts_over_parser_limit() {
+        assert_parser_limit(&nested_parts_message(10_050), "parser_part_limit");
+    }
+
+    #[test]
+    fn walk_attachment_parts_rejects_parser_limit() {
+        let err = crate::parse::walk_attachment_parts(&nested_parts_message(10_050)).unwrap_err();
+        let ContentError::LimitExceeded { kind, .. } = err else {
+            panic!("expected LimitExceeded, got {err:?}");
+        };
+        assert_eq!(kind, "parser_part_limit");
+    }
+
+    #[test]
+    fn threading_headers_empty_on_parser_limit() {
+        let mut raw = Vec::from(&b"Message-ID: <id@example>\r\nX-Pad: "[..]);
+        raw.resize(raw.len() + 1_100_000, b'a');
+        raw.extend_from_slice(b"\r\n\r\nbody");
+        let headers = crate::parse::extract_threading_headers(&raw);
+        assert_eq!(headers.message_id, None);
     }
 
     #[test]
