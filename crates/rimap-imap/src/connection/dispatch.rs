@@ -5,9 +5,49 @@
 //! `pub async fn` here is a one-liner that delegates to an op module
 //! under the timeout guard.
 
+use std::future::Future;
+use std::panic::AssertUnwindSafe;
+
+use futures_util::FutureExt;
+
 use crate::error::ImapError;
 
 use super::{Connection, SessionEntry};
+
+/// Fixed text of the error a contained parser panic becomes. It carries no
+/// panic payload and no server bytes.
+const PARSER_PANIC_TEXT: &str = "IMAP response parser panicked";
+
+/// Run `fut`, turning a panic raised while polling it into `Err(None)`.
+///
+/// `imap-proto` 0.17 panics on some server bytes (`Outcome::parse` slicing
+/// `&s[1..]` through a multi-byte character, `rfc5464::slice_to_str`
+/// unwrapping `from_utf8`). Unwinding past `attempt` would kill the caller's
+/// task and leave its MCP request without a response (#951).
+///
+/// `AssertUnwindSafe` is sound here for the same reason as
+/// `rimap_content::parse::safe_parser`: after a caught panic `attempt` never
+/// reads the state the future borrowed. A connect panic leaves the session
+/// slot empty, and a body panic leaves the `SessionGuard` armed, so the
+/// half-read session is poisoned and dropped before the next command.
+async fn contain_parser_panic<T, F>(op: &'static str, fut: F) -> Result<T, Option<ImapError>>
+where
+    F: Future<Output = Result<T, ImapError>>,
+{
+    match AssertUnwindSafe(fut).catch_unwind().await {
+        Ok(result) => result.map_err(Some),
+        Err(_payload) => {
+            // The payload is ignored: its message can quote server text.
+            tracing::error!(op, "IMAP response parser panicked; dropping the session");
+            Err(None)
+        }
+    }
+}
+
+/// The error a contained parser panic surfaces as (`ERR_IMAP_PROTOCOL`).
+fn parser_panic_error() -> ImapError {
+    ImapError::Protocol(async_imap::error::Error::Bad(PARSER_PANIC_TEXT.to_string()))
+}
 
 /// Whether an operation may be transparently reconnected-and-retried after an
 /// idle disconnect.
@@ -167,9 +207,25 @@ impl Connection {
 
         let entry = match &mut *guard {
             Some(entry) => entry,
-            slot => slot.insert(self.connect_inner().await?),
+            slot => {
+                let connected = contain_parser_panic(op_name, self.connect_inner())
+                    .await
+                    .map_err(|err| err.unwrap_or_else(parser_panic_error))?;
+                slot.insert(connected)
+            }
         };
-        let outcome = crate::time::with_timeout(op_name, dur, body(entry)).await;
+        let mut panicked = false;
+        let outcome = crate::time::with_timeout(op_name, dur, async {
+            contain_parser_panic(op_name, body(entry))
+                .await
+                .map_err(|err| {
+                    err.unwrap_or_else(|| {
+                        panicked = true;
+                        parser_panic_error()
+                    })
+                })
+        })
+        .await;
 
         // A body that RETURNED can still have ended mid-response, and that
         // reaches the same desync a cancellation does with nothing cancelled:
@@ -182,7 +238,10 @@ impl Connection {
         // RE-ACQUIRE the lock, so a FIFO peer queued behind this command takes
         // the desynced session first — and then it is that peer's *replacement*
         // session sitting in the slot when the lock finally comes back (#629).
-        if !is_transport_failure(&outcome) {
+        //
+        // A contained parser panic also stays armed: the panic left the
+        // session mid-response, the same desync as a cut command.
+        if !panicked && !is_transport_failure(&outcome) {
             guard.disarm();
         }
         outcome
