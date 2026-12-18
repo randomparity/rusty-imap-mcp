@@ -255,7 +255,8 @@ fn extract_domain_from_url(url: &str) -> Option<String> {
         Some((_user, h)) => h,
         None => host_with_userinfo,
     };
-    let host = strip_bracket_groups(host);
+    // `[.]` is the defang spelling of a dot; the reader still sees a dot.
+    let host = strip_bracket_groups(&host.replace("[.]", "."));
     let host = host.split(':').next().unwrap_or(&host);
     let host = host.strip_prefix("www.").unwrap_or(host);
     // cargo-mutants: known-equivalent — `||` vs `&&` here is observably
@@ -667,6 +668,14 @@ mod tests {
         );
         assert_eq!(
             extract_domain_from_url("https://www.[::1]p\u{0430}ypal.com[2]:8080/a"),
+            Some("p\u{0430}ypal.com".to_string())
+        );
+    }
+
+    #[test]
+    fn extract_domain_from_url_reads_defanged_dot_as_dot() {
+        assert_eq!(
+            extract_domain_from_url("https://p\u{0430}ypal[.]com/a"),
             Some("p\u{0430}ypal.com".to_string())
         );
     }
