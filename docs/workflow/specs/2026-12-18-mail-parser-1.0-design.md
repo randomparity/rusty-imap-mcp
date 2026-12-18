@@ -68,9 +68,17 @@ Decisions:
    `fetch_message` and `download_attachment` return `ERR_INVALID_INPUT`, and
    `search` with `thread_of_uid` fails when the target message is such
    input. `extract_threading_headers`, `extract_message_id` and
-   `extract_subject` return empty, as before. Raised with the campaign
-   orchestrator on 2026-12-18; the alternative is synthesizing 0.11's empty
-   `Content`.
+   `extract_subject` return empty, as before; search `body_preview` is
+   `None` for such a message, and compose helpers using the `extract_*`
+   functions see empty values. The error reason is a fixed string
+   ("mail-parser rejected byte stream", or "failed to parse RFC 5322
+   message" from the attachment walk) and never echoes input. In the
+   784-input 0.11-vs-1.0 differential only the 35 headerless fuzz seeds
+   differ; every real message is byte-identical. Reviewed behavior change,
+   approved by the operator through the campaign orchestrator on
+   2026-12-18; the rejected alternative was synthesizing 0.11's empty
+   `Content`. Pinned by `parse_headerless_input_is_malformed`, which fails
+   on 0.11.
 3. **Parser limits fail closed.** 1.0's built-in limits do not error: past
    `max_headers` (65,536) or `max_header_size` (1 MiB) the parser stops
    reading a header block and sets `PartFlags::HEADER_LIMIT`; past
@@ -92,7 +100,13 @@ Decisions:
    value, and parameters may be separated by `;`, a closing quote or a fold,
    so a Content-Type or Content-Disposition field with more than 500 `=`
    bytes is rejected as `parser_param_limit`; no other silent cap was found
-   in the 1.0.6 field parsers. `NESTING_LIMIT` (an encoded nested message
+   in the 1.0.6 field parsers. This is a reviewed fail-closed change: no
+   message in the 784-input differential reaches 500 `=` bytes in one
+   field. Every limit kind reaches `fetch_message`, `download_attachment`
+   and a `search` thread seed as `ERR_ATTACHMENT_TOO_LARGE` with `kind` and
+   `limit` (1,000 for `parser_param_limit`) in its data; a `search`
+   `body_preview` is `None`, and the compose `extract_*` helpers return
+   empty. `NESTING_LIMIT` (an encoded nested message
    more than three deep, kept opaque as in 0.11) is not enforced, because
    nothing reads inside nested messages. `parse_message_inner` and
    `walk_attachment_parts` call it; `extract_threading_headers`,
