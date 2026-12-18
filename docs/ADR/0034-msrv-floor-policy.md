@@ -23,14 +23,18 @@ reported, until an admin edited branch protection.
    not earlier.
 2. **The dev toolchain is 1.100.1**, the newest stable release that was at
    least two weeks old when #925 was scoped. `rust-toolchain.toml` and every
-   pinned `toolchain:` in the workflows carry the same value.
+   pinned dev-toolchain `toolchain:` in the workflows carry the same value;
+   the MSRV job carries the floor instead, and jobs on `stable` are unaffected.
 3. **The `fuzz` and `html-oracle` sub-workspaces declare `rust-version` equal
    to the dev toolchain.** That keeps them at or above the workspace MSRV, and
    the `html-oracle checks` job is pinned to that toolchain.
    `crates/rimap-server/fuzz` declares no floor and is out of this record.
 4. **The MSRV CI job is named `test (MSRV)`.** The version lives only in its
-   `toolchain:` input, the justfile `MSRV`, and `[workspace.package]
-   rust-version`. A later floor raise changes no required context.
+   `toolchain:` input and `RUSTUP_TOOLCHAIN` override, the justfile `MSRV`,
+   and `[workspace.package] rust-version`. The override is needed because
+   `rust-toolchain.toml` outranks the `rustup default` the toolchain action
+   sets; a step fails the job unless `rustc` reports the floor. A later floor
+   raise changes no required context.
 
 ## Consequences
 
