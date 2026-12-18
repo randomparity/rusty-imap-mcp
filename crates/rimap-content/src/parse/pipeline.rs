@@ -3,6 +3,8 @@
 //! `safe_parser` → header / body / meta extraction → `lookalike::audit`,
 //! returning a [`Content`] structure.
 
+use mail_parser::Message;
+
 use crate::error::ContentError;
 use crate::lookalike;
 use crate::output::{Content, SecurityWarning, SelectedHeader, Untrusted};
@@ -97,11 +99,27 @@ fn parse_message_inner(
             reason: "mail-parser rejected byte stream".to_string(),
         })?;
 
-    safe_parser::enforce_parser_limits(&message, &mut warnings)?;
-    enforce_header_count(&message, &mut warnings)?;
+    safe_parser::guard_parser_panic(&scrubbed, || {
+        extract_content(&message, &scrubbed, wanted, original_size_bytes, warnings)
+    })
+    .map_err(|_| ContentError::ParserPanic)?
+}
 
-    let mut meta = extract_meta(&message, original_size_bytes, &mut warnings);
-    let bodies = extract_bodies(&message, &mut warnings)?;
+/// Everything [`parse_message_inner`] does with the parsed message. Runs
+/// inside `safe_parser::guard_parser_panic` because mail-parser 1.0 decodes
+/// bodies lazily, after `safe_parse` has returned.
+fn extract_content(
+    message: &Message<'_>,
+    scrubbed: &[u8],
+    wanted: &[String],
+    original_size_bytes: u64,
+    mut warnings: Vec<SecurityWarning>,
+) -> Result<(Content, Vec<SelectedHeader>), ContentError> {
+    safe_parser::enforce_parser_limits(message, &mut warnings)?;
+    enforce_header_count(message, &mut warnings)?;
+
+    let mut meta = extract_meta(message, original_size_bytes, &mut warnings);
+    let bodies = extract_bodies(message, &mut warnings)?;
     meta.body_truncated = bodies.body_truncated;
     let html_anchor_hrefs = bodies.anchor_hrefs;
 
@@ -115,7 +133,7 @@ fn parse_message_inner(
         security_warnings: warnings,
     };
 
-    let header_domains = collect_header_domains(&message);
+    let header_domains = collect_header_domains(message);
     let lookalike_warnings = lookalike::audit(&lookalike::LookalikeInput {
         meta: &content.meta,
         body_text: &content.untrusted.body_text,
@@ -127,7 +145,7 @@ fn parse_message_inner(
     let selected = if wanted.is_empty() {
         Vec::new()
     } else {
-        extract_selected_headers(&message, &scrubbed, wanted, &mut content.security_warnings)
+        extract_selected_headers(message, scrubbed, wanted, &mut content.security_warnings)
     };
 
     Ok((content, selected))
