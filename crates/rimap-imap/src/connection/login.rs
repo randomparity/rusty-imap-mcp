@@ -204,7 +204,7 @@ impl Connection {
     ///
     /// A listing advertising `IMAP4rev2` and *not* `IMAP4rev1` never reaches
     /// this function. `imap-proto`'s `capability_data` parser (read against
-    /// 0.16.6, the pinned version) runs every parsed `CAPABILITY` response through
+    /// 0.16.6, re-checked against 0.17.0) runs every parsed `CAPABILITY` response through
     /// `ensure_capabilities_contains_imap4rev`, which rejects any that lacks
     /// the `IMAP4rev1` atom — so the line fails to parse and the *pre-login*
     /// `CAPABILITY` command fails the whole connect with
