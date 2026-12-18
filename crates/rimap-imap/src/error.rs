@@ -50,6 +50,19 @@ pub enum ImapError {
     /// Underlying `async-imap` protocol error.
     #[error("IMAP protocol error: {0}")]
     Protocol(#[source] async_imap::error::Error),
+    /// A panic raised while parsing server bytes was contained (#951, #986).
+    ///
+    /// Distinct from [`Self::Protocol`] so a contained panic is never mistaken
+    /// for a genuine server `BAD`. The text is fixed apart from the static
+    /// `op` tag: it carries no panic payload and no server bytes.
+    #[error("IMAP response parser panicked during {op}{}", outcome_note(*.outcome_unknown))]
+    ParserPanic {
+        /// Short tag identifying the operation, connect, or probe that panicked.
+        op: &'static str,
+        /// True when the op mutates server state, so the server may already
+        /// have applied it before the reply that panicked the parser.
+        outcome_unknown: bool,
+    },
     /// The post-login `CAPABILITY` probe returned nothing this client can read
     /// as an advertisement, so the server's MOVE (RFC 6851) and UIDPLUS
     /// (RFC 4315) support is *unknown* — not known-absent.
@@ -138,6 +151,16 @@ pub enum ImapError {
         #[source]
         source: Box<dyn std::error::Error + Send + Sync + 'static>,
     },
+}
+
+/// The suffix `ImapError::ParserPanic` appends when the outcome is unknown.
+fn outcome_note(outcome_unknown: bool) -> &'static str {
+    if outcome_unknown {
+        "; the outcome is unknown: the server may have applied this change, so check its \
+         state before retrying"
+    } else {
+        ""
+    }
 }
 
 /// Specific authentication failure mode for `ImapError::Auth`.
@@ -242,7 +265,11 @@ impl ImapError {
             // The server answered CAPABILITY with something that is not a
             // capability listing, which is a server-side protocol fault even
             // though the refusal is ours.
-            Self::Protocol(_) | Self::CapabilitiesUnknown { .. } => ErrorCode::ImapProtocol,
+            // A contained parser panic keeps the protocol code: no existing
+            // code means "outcome unknown", so the message carries that (#986).
+            Self::Protocol(_) | Self::CapabilitiesUnknown { .. } | Self::ParserPanic { .. } => {
+                ErrorCode::ImapProtocol
+            }
             Self::FolderNotFound { .. } => ErrorCode::NotFound,
             Self::InvalidInput { .. } | Self::BatchTooLarge { .. } => ErrorCode::InvalidInput,
             Self::UidValidityChanged { .. } | Self::UidValidityUnavailable { .. } => {
@@ -458,6 +485,40 @@ mod tests {
             }
             .code(),
             ErrorCode::ImapProtocol,
+        );
+    }
+
+    #[test]
+    fn parser_panic_maps_to_imap_protocol_code() {
+        use rimap_core::ErrorCode;
+        for outcome_unknown in [false, true] {
+            let err = ImapError::ParserPanic {
+                op: "append",
+                outcome_unknown,
+            };
+            assert_eq!(err.code(), ErrorCode::ImapProtocol);
+        }
+    }
+
+    #[test]
+    fn parser_panic_read_only_display_is_plain() {
+        let err = ImapError::ParserPanic {
+            op: "list",
+            outcome_unknown: false,
+        };
+        assert_eq!(err.to_string(), "IMAP response parser panicked during list");
+    }
+
+    #[test]
+    fn parser_panic_mutating_display_says_outcome_unknown() {
+        let err = ImapError::ParserPanic {
+            op: "append",
+            outcome_unknown: true,
+        };
+        assert_eq!(
+            err.to_string(),
+            "IMAP response parser panicked during append; the outcome is unknown: the server \
+             may have applied this change, so check its state before retrying"
         );
     }
 

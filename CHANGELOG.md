@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A contained IMAP response-parser panic now surfaces as the new
+  `ImapError::ParserPanic { op, outcome_unknown }` variant instead of
+  `ImapError::Protocol(Error::Bad(..))`, so it is no longer mistaken for a
+  server `BAD`. Its message is `IMAP response parser panicked during <op>`. For
+  a mutating operation (append, move, store, delete, expunge, folder
+  create/rename/delete) it adds that the outcome is unknown and the server may
+  have applied the change. The error code stays `ERR_IMAP_PROTOCOL` (#986).
 - Raise the minimum supported Rust version (MSRV) to 1.98.0, from 1.88.0, so the
   pending `mail-parser` 1.0 update, which requires Rust 1.98, can land. The
   development toolchain moves to 1.100.1. The CI MSRV check is now named

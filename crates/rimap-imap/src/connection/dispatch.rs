@@ -14,11 +14,8 @@ use crate::error::ImapError;
 
 use super::{Connection, SessionEntry};
 
-/// Fixed text of the error a contained parser panic becomes. It carries no
-/// panic payload and no server bytes.
-const PARSER_PANIC_TEXT: &str = "IMAP response parser panicked";
-
-/// Run `fut`, turning a panic raised while polling it into `Err(None)`.
+/// Run `fut`, turning a panic raised while polling it into
+/// [`ImapError::ParserPanic`].
 ///
 /// `imap-proto` 0.17 panics on some server bytes (`Outcome::parse` slicing
 /// `&s[1..]` through a multi-byte character, `rfc5464::slice_to_str`
@@ -30,9 +27,15 @@ const PARSER_PANIC_TEXT: &str = "IMAP response parser panicked";
 /// `preflight::probe_preflight` around the whole `--dry-run` probe, so one
 /// hostile account cannot abort the report for the others (#985).
 ///
+/// `idempotency` sets the error's `outcome_unknown`: a
+/// [`Idempotency::Mutating`] op can panic on its tagged completion after the
+/// server committed the change, so its error must not read as "nothing
+/// happened" (#986). The connect and the preflight probe change no server
+/// state and pass [`Idempotency::ReadOnly`].
+///
 /// The catch covers everything polled inside `fut`, not only the parser, so
 /// any panic there (credential resolution, rustls callbacks, op code) reports
-/// the same fixed text. It relies on unwinding: under `panic = "abort"`,
+/// the same variant. It relies on unwinding: under `panic = "abort"`,
 /// which no profile in this workspace sets, nothing is caught (see the same
 /// caveat on `Connection::emit_auth`).
 ///
@@ -49,24 +52,28 @@ const PARSER_PANIC_TEXT: &str = "IMAP response parser panicked";
 /// `ConnectionConfig`, so the caught panic drops the socket with it.
 pub(crate) async fn contain_parser_panic<T, F>(
     op: &'static str,
+    idempotency: Idempotency,
     fut: F,
-) -> Result<T, Option<ImapError>>
+) -> Result<T, ImapError>
 where
     F: Future<Output = Result<T, ImapError>>,
 {
     match AssertUnwindSafe(fut).catch_unwind().await {
-        Ok(result) => result.map_err(Some),
+        Ok(result) => result,
         Err(_payload) => {
+            let outcome_unknown = idempotency == Idempotency::Mutating;
             // The payload is ignored: its message can quote server text.
-            tracing::error!(op, "IMAP response parser panicked; dropping the session");
-            Err(None)
+            tracing::error!(
+                op,
+                outcome_unknown,
+                "IMAP response parser panicked; abandoning the connection"
+            );
+            Err(ImapError::ParserPanic {
+                op,
+                outcome_unknown,
+            })
         }
     }
-}
-
-/// The error a contained parser panic surfaces as (`ERR_IMAP_PROTOCOL`).
-pub(crate) fn parser_panic_error() -> ImapError {
-    ImapError::Protocol(async_imap::error::Error::Bad(PARSER_PANIC_TEXT.to_string()))
 }
 
 /// Whether an operation may be transparently reconnected-and-retried after an
@@ -79,7 +86,7 @@ pub(crate) fn parser_panic_error() -> ImapError {
 /// `STORE` that toggled a flag). Re-sending such a command would double-apply
 /// it, so mutating ops must never auto-retry.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Idempotency {
+pub(crate) enum Idempotency {
     /// Read-only op with no server-visible side effect (`LIST`, `STATUS`,
     /// `SELECT`/`EXAMINE`, `SEARCH`, `FETCH`, `BODY.PEEK`). Safe to retry once.
     ReadOnly,
@@ -166,11 +173,11 @@ impl Connection {
         Mk: Fn() -> B,
         B: for<'s> AsyncFnOnce(&'s mut SessionEntry) -> Result<T, ImapError>,
     {
-        let first = self.attempt(op_name, make_body()).await;
+        let first = self.attempt(op_name, idempotency, make_body()).await;
         if !should_reconnect(idempotency, &first) {
             return first;
         }
-        self.attempt(op_name, make_body()).await
+        self.attempt(op_name, idempotency, make_body()).await
     }
 
     /// A single timeout-guarded run of `body` against the live session.
@@ -197,7 +204,12 @@ impl Connection {
     /// only say `ERR_CANCELLED`, because a cut connect has no verdict of its
     /// own, whereas letting the connect reach its own deadline records the
     /// `ERR_TIMEOUT` an operator can act on. Keep the budgets split.
-    async fn attempt<T, B>(&self, op_name: &'static str, body: B) -> Result<T, ImapError>
+    async fn attempt<T, B>(
+        &self,
+        op_name: &'static str,
+        idempotency: Idempotency,
+        body: B,
+    ) -> Result<T, ImapError>
     where
         B: for<'s> AsyncFnOnce(&'s mut SessionEntry) -> Result<T, ImapError>,
     {
@@ -230,17 +242,11 @@ impl Connection {
             // `connect_inner` contains its own parser panics.
             slot => slot.insert(self.connect_inner().await?),
         };
-        let mut panicked = false;
-        let outcome = crate::time::with_timeout(op_name, dur, async {
-            contain_parser_panic(op_name, body(entry))
-                .await
-                .map_err(|err| {
-                    err.unwrap_or_else(|| {
-                        panicked = true;
-                        parser_panic_error()
-                    })
-                })
-        })
+        let outcome = crate::time::with_timeout(
+            op_name,
+            dur,
+            contain_parser_panic(op_name, idempotency, body(entry)),
+        )
         .await;
 
         // A body that RETURNED can still have ended mid-response, and that
@@ -256,7 +262,9 @@ impl Connection {
         // session sitting in the slot when the lock finally comes back (#629).
         //
         // A contained parser panic also stays armed: the panic left the
-        // session mid-response, the same desync as a cut command.
+        // session mid-response, the same desync as a cut command. Only
+        // `contain_parser_panic` builds `ParserPanic`, so the match is exact.
+        let panicked = matches!(outcome, Err(ImapError::ParserPanic { .. }));
         if !panicked && !is_transport_failure(&outcome) {
             guard.disarm();
         }
