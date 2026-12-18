@@ -147,11 +147,17 @@ rand = "0.10"
 # model? The Sprint 4a adversarial corpus and insta snapshots are
 # the regression-detection mechanism — any snapshot diff on upgrade
 # requires a re-audit, not a cargo insta accept. (SC-DEP-09)
-# mail-builder 0.5 -> 1.0 re-audited 2026-10-21 (SC-DEP-09): same optional
-# dependency (gethostname), no build.rs or proc-macros; unsafe forbidden.
-# Outbound byte snapshots pin folding, encoded words, and RFC 2231 parameters.
-# Requires Rust 1.88, below the workspace MSRV.
-mail-builder = "1.0"
+# mail-builder 1.0 -> 2.0.2 and new encodify 1.0.3 re-audited 2026-12-18
+# (SC-DEP-09). mail-builder: no build.rs or proc-macros, unsafe forbidden,
+# optional gethostname as before; adds encodify and a web-time edge declared
+# only for wasm32-unknown-unknown (not built for our targets). encodify
+# (Stalwart Labs, Apache-2.0 OR MIT, rust-version 1.89): build.rs only reads
+# CARGO_CFG_* to select SIMD kernels; no proc-macros; no fs/net/process/env
+# use; unsafe denied crate-wide but allowed in its SIMD encode/decode modules
+# (undocumented unsafe blocks denied); deps memchr and simdutf8. Outbound byte
+# snapshots pin multipart framing, folding, encoded words, and RFC 2231
+# parameters for the six compose cases in message_builder.rs.
+mail-builder = "2.0"
 # Re-audited 0.11.5 -> 0.11.9 on 2026-10-21 (SC-DEP-09): no build.rs or
 # added unsafe/fs/process/network source. Header-name mapping and address /
 # folded Received parsing changed; content corpus and snapshots verify output.

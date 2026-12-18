@@ -202,7 +202,7 @@ pub(crate) fn validate_recipient_set(
 ///
 /// The subject comes from `rimap_content::extract_subject`, which RFC
 /// 2047-decodes it, so it can contain bare CR/LF and other controls.
-/// `mail_builder` 1.0 drops bare CR/LF from header values, but every control
+/// `mail_builder` 2.0 drops bare CR/LF from header values, but every control
 /// character is still stripped here before the value reaches the builder, so
 /// header-injection safety does not depend on the builder version. The
 /// result is capped at `MAX_SUBJECT_LEN` on a char boundary.
@@ -1876,6 +1876,35 @@ mod outbound_bytes_snapshots {
             .map(|part| part.content_type().unwrap().attribute("name").unwrap())
             .collect();
         assert_eq!(ct_names, names);
+        insta::assert_snapshot!(normalize(&raw, false));
+    }
+
+    /// A plain-ASCII subject and attachment filename longer than one line:
+    /// mail-builder 2.x folds the subject between words and writes the long
+    /// parameter as RFC 2231 continuations, and both must decode back.
+    #[test]
+    fn long_ascii_subject_and_filename() {
+        let msg = input(
+            vec![addr(Some("Bob"), "bob@example.com")],
+            "Quarterly planning notes for the operations, finance and engineering \
+             review meeting scheduled next week",
+            "See attached.\n",
+        );
+        let filename = "quarterly-planning-notes-for-the-operations-finance-and-engineering-review-meeting.pdf";
+        let reads = vec![AttachmentRead {
+            filename: filename.to_string(),
+            content_type: "application/pdf".to_string(),
+            bytes: b"%PDF-1.4\n".to_vec(),
+        }];
+        let raw = build(&msg, reads);
+        let parsed = MessageParser::new().parse(&raw).unwrap();
+        assert_eq!(parsed.subject(), Some(msg.subject.as_str()));
+        let part = parsed.attachments().next().unwrap();
+        assert_eq!(part.attachment_name(), Some(filename));
+        assert_eq!(
+            part.content_type().unwrap().attribute("name"),
+            Some(filename)
+        );
         insta::assert_snapshot!(normalize(&raw, false));
     }
 
