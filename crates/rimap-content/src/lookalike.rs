@@ -40,9 +40,11 @@ pub(crate) const MAX_LINKIFY_SCAN_BYTES: usize = 64 * 1024;
 /// Per-domain classification result produced by `classify_domain`.
 #[derive(Debug, Clone, Default)]
 struct DomainClassification {
-    /// ASCII / A-label form, always non-empty on valid input.
+    /// ASCII / A-label form, always non-empty on valid input. A label
+    /// IDNA rejects reads as [`INVALID_LABEL`].
     ascii: String,
-    /// Unicode / U-label form (may equal `ascii` if pure ASCII).
+    /// Unicode / U-label form (may equal `ascii` if pure ASCII). A label
+    /// IDNA rejects reads as [`INVALID_LABEL`].
     unicode: String,
     /// True if the input contained an `xn--` label (punycode round-trip).
     was_punycode: bool,
@@ -59,19 +61,33 @@ struct DomainClassification {
     skeleton: String,
 }
 
+/// The UTS 46 label separators; `idna::domain_to_ascii` maps each to `.`.
+const LABEL_SEPARATORS: [char; 4] = ['.', '\u{3002}', '\u{FF0E}', '\u{FF61}'];
+
+/// Stands in for a label IDNA rejects: the marker idna itself uses for
+/// an error, and never the label's raw, attacker-chosen text.
+const INVALID_LABEL: &str = "\u{FFFD}";
+
 /// Classify a domain string per TR39 + punycode heuristics.
 ///
-/// Returns `None` for unparsable input (empty, no dot, idna failure).
+/// Returns `None` for unparsable input (empty, whitespace-only, no dot).
+/// A host IDNA rejects as a whole is converted label by label, so one
+/// invalid label cannot hide a lookalike label beside it.
 /// Never emits warnings — emission happens in [`audit`].
 fn classify_domain(raw: &str) -> Option<DomainClassification> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || !trimmed.contains('.') {
         return None;
     }
-    let ascii = idna::domain_to_ascii(trimmed).ok()?;
-    let (unicode, _result) = idna::domain_to_unicode(&ascii);
+    let (ascii, unicode, invalid_label_mixes_scripts) = match idna::domain_to_ascii(trimmed) {
+        Ok(ascii) => {
+            let (unicode, _result) = idna::domain_to_unicode(&ascii);
+            (ascii, unicode, false)
+        }
+        Err(_) => convert_each_label(trimmed),
+    };
     let was_punycode = ascii.split('.').any(|label| label.starts_with("xn--"));
-    let mixed_script = labels_mix_scripts(&unicode);
+    let mixed_script = invalid_label_mixes_scripts || labels_mix_scripts(&unicode);
     let skeleton = compute_skeleton(&unicode);
     Some(DomainClassification {
         ascii,
@@ -80,6 +96,32 @@ fn classify_domain(raw: &str) -> Option<DomainClassification> {
         mixed_script,
         skeleton,
     })
+}
+
+/// Convert each label of `domain` on its own, returning the joined ASCII
+/// and Unicode forms and whether a label IDNA rejects mixes scripts in
+/// its raw text. Converting the Unicode form per label keeps a
+/// whole-domain rule (the bidi rule) from re-marking a valid label.
+fn convert_each_label(domain: &str) -> (String, String, bool) {
+    let mut ascii = Vec::new();
+    let mut unicode = Vec::new();
+    let mut invalid_label_mixes_scripts = false;
+    for label in domain.split(LABEL_SEPARATORS) {
+        if let Ok(ascii_label) = idna::domain_to_ascii(label) {
+            let (unicode_label, _result) = idna::domain_to_unicode(&ascii_label);
+            ascii.push(ascii_label);
+            unicode.push(unicode_label);
+        } else {
+            invalid_label_mixes_scripts |= label_mixes_scripts(label);
+            ascii.push(INVALID_LABEL.to_owned());
+            unicode.push(INVALID_LABEL.to_owned());
+        }
+    }
+    (
+        ascii.join("."),
+        unicode.join("."),
+        invalid_label_mixes_scripts,
+    )
 }
 
 /// Returns true if any label in `domain` violates TR39 Highly
@@ -371,6 +413,56 @@ mod tests {
     }
 
     #[test]
+    fn classify_invalid_label_keeps_mixed_script_of_valid_label() {
+        // `xn--a` decodes to a control code point, so the whole host is
+        // IDNA-invalid; the Cyrillic-а label beside it must still count.
+        let c = classify_domain("p\u{0430}ypal.com.xn--a").unwrap();
+        assert!(c.mixed_script);
+        assert!(c.was_punycode);
+        assert_eq!(c.ascii, "xn--pypal-4ve.com.\u{FFFD}");
+        assert_eq!(c.unicode, "p\u{0430}ypal.com.\u{FFFD}");
+    }
+
+    #[test]
+    fn classify_invalid_label_bidi_rule_failure_keeps_mixed_script() {
+        // Each label is valid alone; the right-to-left label makes the
+        // digit-led Latin label break the whole-domain bidi rule.
+        let c = classify_domain("1p\u{0430}ypal.\u{05D0}.com").unwrap();
+        assert!(c.mixed_script);
+        assert_eq!(c.unicode, "1p\u{0430}ypal.\u{05D0}.com");
+    }
+
+    #[test]
+    fn classify_invalid_label_splits_on_ideographic_full_stop() {
+        let c = classify_domain("p\u{0430}ypal\u{3002}xn--a.com").unwrap();
+        assert!(c.mixed_script);
+        assert_eq!(c.unicode, "p\u{0430}ypal.\u{FFFD}.com");
+    }
+
+    #[test]
+    fn classify_invalid_label_checks_its_own_raw_scripts() {
+        // A zero-width joiner makes the lookalike label itself invalid.
+        let c = classify_domain("p\u{0430}y\u{200D}pal.com").unwrap();
+        assert!(c.mixed_script);
+        assert_eq!(c.ascii, "\u{FFFD}.com");
+    }
+
+    #[test]
+    fn classify_invalid_label_keeps_punycode_of_valid_label() {
+        let c = classify_domain("xn--mnchen-3ya.de.xn--a").unwrap();
+        assert!(c.was_punycode);
+        assert!(!c.mixed_script);
+        assert_eq!(c.unicode, "m\u{00FC}nchen.de.\u{FFFD}");
+    }
+
+    #[test]
+    fn classify_invalid_label_single_script_raises_nothing() {
+        let c = classify_domain("xn--a.com").unwrap();
+        assert!(!c.mixed_script);
+        assert!(!c.was_punycode);
+    }
+
+    #[test]
     fn skeleton_maps_cyrillic_a_to_latin_a() {
         // Cyrillic 'а' (U+0430) maps to ASCII 'a' (U+0061), so the
         // skeleton of "pаypal.com" matches the skeleton of "paypal.com".
@@ -500,6 +592,25 @@ mod tests {
             "expected one mixed-script hit, got {warnings:?}"
         );
         assert_eq!(mixed[0].location.as_deref(), Some("body:text"));
+    }
+
+    #[test]
+    fn audit_flags_mixed_script_next_to_invalid_label() {
+        let url = "https://p\u{0430}ypal.com.xn--a/a";
+        let expected = Some("domain=xn--pypal-4ve.com.\u{FFFD},unicode=p\u{0430}ypal.com.\u{FFFD}");
+        let body = format!("Please visit {url} today.");
+        let hrefs = vec![url.to_string()];
+        for (warnings, location) in [
+            (run_audit(&empty_meta(), &body, &[]), "body:text"),
+            (run_audit(&empty_meta(), "", &hrefs), "html:anchor_href"),
+        ] {
+            let mixed: Vec<_> = warnings
+                .iter()
+                .filter(|w| w.code == WarningCode::LookalikeMixedScript)
+                .map(|w| (w.detail.as_deref(), w.location.as_deref()))
+                .collect();
+            assert_eq!(mixed, vec![(expected, Some(location))], "got {warnings:?}");
+        }
     }
 
     #[test]

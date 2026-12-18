@@ -90,6 +90,7 @@ not cleanup.
 | `lookalike-bracket-groups` | Body URLs with stacked and interior `[...]` groups around a Cyrillic `а` homograph of `paypal.com` → `lookalike_mixed_script`. |
 | `lookalike-filename-rlo-bidi` | Attachment filename with U+202E RLO disguising an `.exe` → `lookalike_filename_extension_spoof`. |
 | `lookalike-homograph-paypal` | Cyrillic `а` homograph of `paypal.com` in `From`/`href` → mixed-script + idn-punycode. |
+| `lookalike-idna-invalid-label` | Body URL pairing a Cyrillic `а` homograph label with an IDNA-invalid `xn--a` label → `lookalike_mixed_script` still fires. |
 | `lookalike-idn-positive` | Legitimate IDN (`münchen.de`) → informational `lookalike_idn_punycode`, no false alarm. |
 | `lookalike-idn-punycode` | Punycode A-label in `From` + matching body URL → per-site `lookalike_idn_punycode`. |
 | `lookalike-reply-to-mismatch` | Cyrillic homograph of `paypal.com` in `Reply-To` → `lookalike_mixed_script`. |
