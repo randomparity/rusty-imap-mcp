@@ -36,12 +36,16 @@ const MAX_MIME_DEPTH: u32 = 64;
 ///   parseable RFC 5322 message.
 /// - [`ContentError::ParserPanic`] when the underlying `mail-parser`
 ///   panics and is caught by the safe-parser wrapper.
+/// - [`ContentError::LimitExceeded`] when `mail-parser` hit its own
+///   header or part limit and dropped part of the input.
 pub fn walk_attachment_parts(raw: &[u8]) -> Result<Vec<RawPart>, ContentError> {
     let parsed = crate::parse::safe_parser::safe_parse(raw)
         .map_err(|_| ContentError::ParserPanic)?
         .ok_or_else(|| ContentError::Malformed {
             reason: "failed to parse RFC 5322 message".into(),
         })?;
+
+    crate::parse::safe_parser::enforce_parser_limits(&parsed, &mut Vec::new())?;
 
     let root = parsed.root().root_part();
     let mut out = Vec::new();

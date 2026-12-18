@@ -481,7 +481,7 @@ Grounded 1.0.6 API: `MessagePart::flags() -> PartFlags`;
   one MIME part, and a nested message of 10,050 parts each fail with
   `LimitExceeded`. `Mode: focused-test` — `pipeline.rs::tests::{
   parse_rejects_header_block_over_parser_limit,
-  parse_rejects_large_headers_that_parser_truncates_below_header_count,
+  parse_rejects_truncated_header_block_over_parser_limit,
   parse_rejects_part_header_count_over_parser_limit,
   parse_rejects_nested_parts_over_parser_limit,
   walk_attachment_parts_rejects_parser_limit,

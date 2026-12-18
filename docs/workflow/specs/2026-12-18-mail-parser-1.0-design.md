@@ -174,7 +174,7 @@ it. The `Cargo.toml` audit comment records this with today's date.
   `message.parts().count()`.
 - `focused-test`: parser limits fail closed (decision 3) — new
   `parse_rejects_header_block_over_parser_limit` (1.1 MB header),
-  `parse_rejects_large_headers_that_parser_truncates_below_header_count`
+  `parse_rejects_truncated_header_block_over_parser_limit`
   (301 × 6 KB headers), `parse_rejects_part_header_count_over_parser_limit`
   (70,000 headers in one part), `parse_rejects_nested_parts_over_parser_limit`
   (10,050 nested parts), `walk_attachment_parts_rejects_parser_limit` and

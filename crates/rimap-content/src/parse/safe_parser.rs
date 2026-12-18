@@ -8,8 +8,20 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use mail_parser::{Message, MessageParser};
+use mail_parser::{Message, MessageParser, PartFlags};
 use sha2::{Digest, Sha256};
+
+use crate::error::ContentError;
+use crate::output::{SecurityWarning, WarningCode};
+
+/// `mail-parser` 1.0's default header-field limit for a whole message.
+/// The header limit also trips on a header block over 1 MiB or on more
+/// than 262,144 addresses, identifiers and parameters.
+const PARSER_MAX_HEADERS: usize = 65_536;
+
+/// `mail-parser` 1.0's default part limit for a whole message, nested
+/// messages included.
+const PARSER_MAX_PARTS: usize = 10_000;
 
 /// Sentinel returned when `mail-parser` panics on the input. Distinct
 /// from `Option::None`, which means the parser cleanly rejected the
@@ -40,6 +52,59 @@ pub(crate) fn safe_parse(raw: &[u8]) -> Result<Option<Message<'_>>, ParserPanic>
         log_parser_panic(raw);
         Err(ParserPanic)
     }
+}
+
+/// Reject a message on which `mail-parser` hit one of its own limits.
+///
+/// Past a header or part limit, mail-parser 1.0 skips the excess header
+/// fields or leaves the rest of the input unparsed, flags the part
+/// (`HEADER_LIMIT`, `LIMIT_REACHED`) and still returns the message. Reading
+/// such a message would drop sender, subject, attachments or later body
+/// parts without a trace, so every caller that reads it fails closed here.
+///
+/// # Errors
+///
+/// [`ContentError::LimitExceeded`] with kind `parser_header_limit` or
+/// `parser_part_limit`, after pushing the matching warning to `warnings`.
+pub(crate) fn enforce_parser_limits(
+    message: &Message<'_>,
+    warnings: &mut Vec<SecurityWarning>,
+) -> Result<(), ContentError> {
+    for part in message.parts() {
+        let flags = part.flags();
+        if flags.contains(PartFlags::HEADER_LIMIT) {
+            warnings.push(SecurityWarning::at(
+                WarningCode::ParseHeaderCountExceeded,
+                format!("reason=parser_header_limit limit={PARSER_MAX_HEADERS}"),
+                "headers",
+            ));
+            return Err(ContentError::LimitExceeded {
+                kind: "parser_header_limit",
+                limit: PARSER_MAX_HEADERS,
+            });
+        }
+        if flags.contains(PartFlags::LIMIT_REACHED) {
+            warnings.push(SecurityWarning::at(
+                WarningCode::ParseMimePartCountExceeded,
+                format!("reason=parser_part_limit limit={PARSER_MAX_PARTS}"),
+                "mime",
+            ));
+            return Err(ContentError::LimitExceeded {
+                kind: "parser_part_limit",
+                limit: PARSER_MAX_PARTS,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// [`safe_parse`] for the infallible-shaped callers: `None` when the
+/// parser panicked, rejected the input, or hit one of its own limits
+/// ([`enforce_parser_limits`]).
+pub(crate) fn parse_within_limits(raw: &[u8]) -> Option<Message<'_>> {
+    let message = safe_parse(raw).ok().flatten()?;
+    enforce_parser_limits(&message, &mut Vec::new()).ok()?;
+    Some(message)
 }
 
 /// Emit the structured panic record. Factored out so unit tests can

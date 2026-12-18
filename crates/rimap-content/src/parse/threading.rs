@@ -31,10 +31,10 @@ pub struct ThreadingHeaders {
 /// is not parseable.
 #[must_use]
 pub fn extract_threading_headers(raw: &[u8]) -> ThreadingHeaders {
-    let Ok(Some(parsed)) = crate::parse::safe_parser::safe_parse(raw) else {
-        // Both Err(ParserPanic) and Ok(None) (clean rejection) collapse
+    let Some(parsed) = crate::parse::safe_parser::parse_within_limits(raw) else {
+        // A panic, a clean rejection and a tripped parser limit collapse
         // to the same default; safe_parse's own tracing::error! line
-        // distinguishes the two for audit consumers.
+        // distinguishes a panic for audit consumers.
         return ThreadingHeaders::default();
     };
 
