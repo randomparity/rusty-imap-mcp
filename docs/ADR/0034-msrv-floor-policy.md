@@ -21,9 +21,9 @@ reported, until an admin edited branch protection.
    project intends to take.** For #925 that is 1.98.0, the `mail-parser` 1.0
    floor. The floor rises when a wanted dependency needs it, in its own PR, and
    not earlier.
-2. **The dev toolchain is the newest stable release at least two weeks old**
-   when it is bumped: 1.100.1 here. `rust-toolchain.toml` and every pinned
-   `toolchain:` in the workflows carry the same value.
+2. **The dev toolchain is 1.100.1**, the newest stable release that was at
+   least two weeks old when #925 was scoped. `rust-toolchain.toml` and every
+   pinned `toolchain:` in the workflows carry the same value.
 3. **The `fuzz` and `html-oracle` sub-workspaces declare `rust-version` equal
    to the dev toolchain.** That keeps them at or above the workspace MSRV, and
    the `html-oracle checks` job is pinned to that toolchain.
