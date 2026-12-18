@@ -23,6 +23,10 @@ const PARSER_MAX_HEADERS: usize = 65_536;
 /// messages included.
 const PARSER_MAX_PARTS: usize = 10_000;
 
+/// `mail-parser` 1.0's default container depth, counting multiparts and
+/// nested messages together.
+const PARSER_MAX_DEPTH: usize = 64;
+
 /// Sentinel returned when `mail-parser` panics on the input. Distinct
 /// from `Option::None`, which means the parser cleanly rejected the
 /// bytes. The two `Result`-returning callers map this to
@@ -56,16 +60,17 @@ pub(crate) fn safe_parse(raw: &[u8]) -> Result<Option<Message<'_>>, ParserPanic>
 
 /// Reject a message on which `mail-parser` hit one of its own limits.
 ///
-/// Past a header or part limit, mail-parser 1.0 skips the excess header
-/// fields or leaves the rest of the input unparsed, flags the part
+/// Past a header, part or depth limit, mail-parser 1.0 skips the excess
+/// header fields or leaves the rest of the input unparsed, flags the part
 /// (`HEADER_LIMIT`, `LIMIT_REACHED`) and still returns the message. Reading
 /// such a message would drop sender, subject, attachments or later body
 /// parts without a trace, so every caller that reads it fails closed here.
 ///
 /// # Errors
 ///
-/// [`ContentError::LimitExceeded`] with kind `parser_header_limit` or
-/// `parser_part_limit`, after pushing the matching warning to `warnings`.
+/// [`ContentError::LimitExceeded`] with kind `parser_header_limit`,
+/// `parser_part_limit` or `parser_depth_limit`, after pushing the matching
+/// warning to `warnings`.
 pub(crate) fn enforce_parser_limits(
     message: &Message<'_>,
     warnings: &mut Vec<SecurityWarning>,
@@ -84,18 +89,38 @@ pub(crate) fn enforce_parser_limits(
             });
         }
         if flags.contains(PartFlags::LIMIT_REACHED) {
-            warnings.push(SecurityWarning::at(
-                WarningCode::ParseMimePartCountExceeded,
-                format!("reason=parser_part_limit limit={PARSER_MAX_PARTS}"),
-                "mime",
-            ));
-            return Err(ContentError::LimitExceeded {
-                kind: "parser_part_limit",
-                limit: PARSER_MAX_PARTS,
-            });
+            return Err(structure_limit_exceeded(message, warnings));
         }
     }
     Ok(())
+}
+
+/// `LIMIT_REACHED` marks both the part limit and the depth limit. The part
+/// limit stops the parser with exactly `PARSER_MAX_PARTS` parts; any
+/// smaller count means the depth limit fired.
+fn structure_limit_exceeded(
+    message: &Message<'_>,
+    warnings: &mut Vec<SecurityWarning>,
+) -> ContentError {
+    let (code, kind, limit) = if message.parts().count() >= PARSER_MAX_PARTS {
+        (
+            WarningCode::ParseMimePartCountExceeded,
+            "parser_part_limit",
+            PARSER_MAX_PARTS,
+        )
+    } else {
+        (
+            WarningCode::ParseMimeDepthExceeded,
+            "parser_depth_limit",
+            PARSER_MAX_DEPTH,
+        )
+    };
+    warnings.push(SecurityWarning::at(
+        code,
+        format!("reason={kind} limit={limit}"),
+        "mime",
+    ));
+    ContentError::LimitExceeded { kind, limit }
 }
 
 /// [`safe_parse`] for the infallible-shaped callers: `None` when the
