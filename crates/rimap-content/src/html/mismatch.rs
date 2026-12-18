@@ -143,18 +143,17 @@ pub(super) fn detect_mismatches(
             }
             continue;
         };
-        // The first URL can lack a registrable domain (a single-label host)
-        // while a later one names the spoofed domain.
+        // Any text URL may name the spoofed domain: an earlier one can match
+        // the href or lack a registrable domain (a single-label host). The
+        // anchor records at most one hit, for the first differing domain.
         let Some(text_domain) = finder
             .links(&scan)
             .filter(|l| l.kind() == &linkify::LinkKind::Url)
-            .find_map(|l| extract_registrable_domain(l.as_str()))
+            .filter_map(|l| extract_registrable_domain(l.as_str()))
+            .find(|domain| !domain.eq_ignore_ascii_case(&href_domain))
         else {
             continue;
         };
-        if text_domain.eq_ignore_ascii_case(&href_domain) {
-            continue;
-        }
         if hits.len() < MAX_MISMATCH_HITS {
             hits.push(MismatchHit {
                 text_domain,
@@ -363,6 +362,33 @@ mod mismatch_tests {
         let (hits, _) = scan_anchor(
             "https://evil.example",
             "http://localhost/ https://paypal.com",
+        );
+        assert_eq!(hits, paypal_vs_evil());
+    }
+
+    #[test]
+    fn detect_mismatches_checks_url_after_matching_url() {
+        let (hits, _) = scan_anchor(
+            "https://evil.example/",
+            "https://evil.example https://paypal.com",
+        );
+        assert_eq!(hits, paypal_vs_evil());
+    }
+
+    #[test]
+    fn detect_mismatches_ignores_anchor_whose_urls_all_match_href() {
+        let (hits, _) = scan_anchor(
+            "https://evil.example/",
+            "https://evil.example https://EVIL.example/login",
+        );
+        assert_eq!(hits, Vec::new());
+    }
+
+    #[test]
+    fn detect_mismatches_reports_one_hit_naming_first_differing_domain() {
+        let (hits, _) = scan_anchor(
+            "https://evil.example/",
+            "https://paypal.com https://bank.example",
         );
         assert_eq!(hits, paypal_vs_evil());
     }
