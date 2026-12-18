@@ -1047,4 +1047,30 @@ mod tests {
             "single extension should not fire double_extension spoof"
         );
     }
+    #[test]
+    fn parse_blank_subject_is_none() {
+        let raw = b"From: a@example\r\nSubject:\r\n\r\nbody";
+        let content = parse_message(raw).unwrap();
+        assert_eq!(
+            content.meta.subject, None,
+            "a blank Subject reports no subject"
+        );
+    }
+
+    #[test]
+    fn parse_nested_message_parts_not_counted() {
+        use std::fmt::Write as _;
+        let mut raw = String::from(
+            "From: a@example\r\nContent-Type: multipart/mixed; boundary=\"OUT\"\r\n\r\n\
+             --OUT\r\nContent-Type: text/plain\r\n\r\nouter\r\n\
+             --OUT\r\nContent-Type: message/rfc822\r\n\r\n\
+             From: b@example\r\nContent-Type: multipart/mixed; boundary=\"IN\"\r\n\r\n",
+        );
+        for i in 0..MAX_MIME_PARTS + 50 {
+            write!(raw, "--IN\r\nContent-Type: text/plain\r\n\r\nleaf{i}\r\n").unwrap();
+        }
+        raw.push_str("--IN--\r\n--OUT--\r\n");
+        let content = parse_message(raw.as_bytes()).unwrap();
+        assert_eq!(content.untrusted.body_text.trim(), "outer");
+    }
 }

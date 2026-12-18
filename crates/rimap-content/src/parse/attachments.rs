@@ -169,4 +169,31 @@ mod attachments_tests {
             "image/png with Content-Disposition: inline must report is_inline=true, got {inline:?}",
         );
     }
+    /// `multipart/related` with a `cid:` image and no Content-Disposition:
+    /// the image is a related resource, not an inline attachment.
+    #[test]
+    fn related_cid_image_without_disposition_is_not_inline() {
+        let raw = b"From: a@example\r\n\
+                    Content-Type: multipart/related; boundary=\"R\"\r\n\
+                    \r\n\
+                    --R\r\n\
+                    Content-Type: text/html\r\n\
+                    \r\n\
+                    <img src=\"cid:logo\">\r\n\
+                    --R\r\n\
+                    Content-Type: image/png\r\n\
+                    Content-ID: <logo>\r\n\
+                    Content-Transfer-Encoding: base64\r\n\
+                    \r\n\
+                    iVBORw0KGgo=\r\n\
+                    --R--\r\n";
+        let content = parse_message(raw).unwrap();
+        let image = content
+            .meta
+            .attachments
+            .iter()
+            .find(|a| a.content_type.starts_with("image/"))
+            .expect("related image must be listed");
+        assert!(!image.is_inline, "related cid image without CD: {image:?}");
+    }
 }

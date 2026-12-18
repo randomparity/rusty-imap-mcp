@@ -176,4 +176,16 @@ mod tests {
     fn sanitize_msg_id_strips_right_angle_bracket() {
         assert_eq!(sanitize_msg_id("id>", "test"), "id");
     }
+    #[test]
+    fn multi_id_in_reply_to_yields_none() {
+        let raw = b"From: a@b\r\n\
+                    In-Reply-To: <one@example.com> <two@example.com>\r\n\
+                    \r\n\
+                    body\r\n";
+        let h = extract_threading_headers(raw);
+        assert_eq!(
+            h.in_reply_to, None,
+            "only a single-id In-Reply-To is reported"
+        );
+    }
 }
