@@ -1,0 +1,35 @@
+---
+source: crates/rimap-content/tests/snapshots.rs
+expression: value
+---
+{
+  "meta": {
+    "attachments": [],
+    "body_truncated": false,
+    "cc": [],
+    "date": null,
+    "from": "sender@example.com",
+    "in_reply_to": null,
+    "mailing_list": null,
+    "message_id": null,
+    "original_size_bytes": 293,
+    "references": [],
+    "reply_to": null,
+    "subject": "Account check",
+    "to": [
+      "victim@example.com"
+    ]
+  },
+  "security_warnings": [
+    {
+      "code": "html_link_text_href_mismatch",
+      "detail": "text_domain=paypal.com,href_domain=attacker.example",
+      "location": "html:anchor"
+    }
+  ],
+  "untrusted": {
+    "alternate_parts": [],
+    "body_html": "<p>Please confirm your account.</p><p><a href=\"https://attacker.example/phish\" rel=\"noopener noreferrer\">https://attacker.example https://paypal.com</a></p>\n",
+    "body_text": "Please confirm your account. https://attacker.example https://paypal.com"
+  }
+}
