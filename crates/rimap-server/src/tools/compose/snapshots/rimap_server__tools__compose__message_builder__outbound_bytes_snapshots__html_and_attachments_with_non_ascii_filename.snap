@@ -11,11 +11,9 @@ MIME-Version: 1.0
 Content-Type: multipart/mixed;
  boundary="BOUNDARY-0"
 
-
 --BOUNDARY-0
 Content-Type: multipart/alternative;
  boundary="BOUNDARY-1"
-
 
 --BOUNDARY-1
 Content-Type: text/plain; charset="utf-8"
