@@ -238,7 +238,7 @@ async fn case_08_fetch_envelope_and_bodystructure() {
         .await
         .unwrap()
         .uids;
-    assert!(!uids.is_empty());
+    assert_ne!(uids, [] as [rimap_imap::types::Uid; 0]);
     let mut spec = FetchSpec::default();
     spec.envelope = true;
     spec.bodystructure = true;
@@ -271,13 +271,13 @@ async fn case_09_fetch_body_under_limit() {
         .await
         .unwrap()
         .uids;
-    assert!(!uids.is_empty());
+    assert_ne!(uids, [] as [rimap_imap::types::Uid; 0]);
     let body = h
         .connection
         .fetch_body("INBOX", uids[0], None)
         .await
         .unwrap();
-    assert!(!body.is_empty());
+    assert_ne!(body, [] as [u8; 0]);
     assert!(body.len() < 5_000, "fixture is small");
 }
 
@@ -356,7 +356,7 @@ async fn case_11_tcp_half_open_recovery() {
         .list_folders("*")
         .await
         .expect("read op should transparently recover after idle disconnect");
-    assert!(!folders.is_empty());
+    assert_ne!(folders, [] as [rimap_imap::types::Folder; 0]);
 
     // Kill the (now healthy) session again to test the write path.
     h.harness.restart().expect("dovecot restart");
@@ -465,7 +465,7 @@ async fn case_13_store_remove_seen_flag() {
     .await
     .unwrap()
     .uids;
-    assert!(!uids.is_empty());
+    assert_ne!(uids, [] as [rimap_imap::types::Uid; 0]);
     let uid = uids[0];
 
     // Remove \Seen flag.
@@ -948,7 +948,7 @@ async fn case_18_expunge() {
     .await
     .unwrap()
     .uids;
-    assert!(!uids.is_empty());
+    assert_ne!(uids, [] as [rimap_imap::types::Uid; 0]);
     let uid = uids[0];
 
     // Flag as \Deleted
@@ -1173,7 +1173,7 @@ async fn case_21_probe_preflight_returns_observed_fingerprint() {
         .await
         .expect("preflight should succeed against the live harness");
     assert_eq!(info.tls_fingerprint, h.harness.pinned_fingerprint());
-    assert!(!info.capabilities.is_empty());
+    assert_ne!(info.capabilities, [] as [String; 0]);
 }
 
 #[tokio::test]

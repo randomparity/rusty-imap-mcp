@@ -135,8 +135,7 @@ fn uuid_like() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_nanos());
     let pid = std::process::id();
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     format!("{nanos:x}-{pid:x}-{n:x}")
@@ -232,7 +231,7 @@ impl DovecotHarness {
             .arg(name)
             .status()
             .expect("doveadm exec failed");
-        assert!(status.success(), "doveadm mailbox create {name} failed",);
+        assert!(status.success(), "doveadm mailbox create {name} failed");
     }
 
     pub fn delete_mailbox(&self, name: &str) {
@@ -247,7 +246,7 @@ impl DovecotHarness {
             .arg(name)
             .status()
             .expect("doveadm exec failed");
-        assert!(status.success(), "doveadm mailbox delete {name} failed",);
+        assert!(status.success(), "doveadm mailbox delete {name} failed");
     }
 
     /// Stop the container so the published host port stops accepting

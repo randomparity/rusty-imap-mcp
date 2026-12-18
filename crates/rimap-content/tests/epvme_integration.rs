@@ -8,16 +8,11 @@ use std::process::Command;
 
 use tempfile::TempDir;
 
-/// Resolve the path to the `epvme_runner` binary built by cargo.
-fn cargo_bin() -> std::path::PathBuf {
-    let mut path = std::env::current_exe().unwrap();
-    // test binary lives in target/debug/deps/; go up to target/debug/
-    path.pop();
-    if path.ends_with("deps") {
-        path.pop();
-    }
-    path.push("epvme_runner");
-    path
+/// The `epvme_runner` binary cargo built for this integration test. Cargo
+/// 1.100 moved test executables out of `target/debug/deps/`, so a path
+/// derived from `current_exe()` no longer points at it.
+fn cargo_bin() -> &'static Path {
+    Path::new(env!("CARGO_BIN_EXE_epvme_runner"))
 }
 
 fn write_eml(dir: &Path, name: &str, body: &str) {

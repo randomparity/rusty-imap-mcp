@@ -836,13 +836,8 @@ fn format_address(addr: &Address) -> String {
     let mailbox = addr
         .mailbox
         .as_deref()
-        .map(String::from_utf8_lossy)
-        .unwrap_or_default();
-    let host = addr
-        .host
-        .as_deref()
-        .map(String::from_utf8_lossy)
-        .unwrap_or_default();
+        .map_or_default(String::from_utf8_lossy);
+    let host = addr.host.as_deref().map_or_default(String::from_utf8_lossy);
     let email = format!("{mailbox}@{host}");
 
     match &addr.name {
@@ -1352,7 +1347,7 @@ mod tests {
     fn format_search_result_returns_empty_cc_when_envelope_omits_it() {
         let env = Envelope::empty();
         let entry = format_search_result(&fetched_with_envelope(env));
-        assert!(entry.cc.is_empty());
+        assert_eq!(entry.cc, [] as [String; 0]);
 
         let json = serde_json::to_string(&entry).expect("serialize");
         assert!(
@@ -1560,7 +1555,7 @@ mod tests {
     #[test]
     fn paginate_uids_offset_past_end_yields_empty_page_and_no_next_offset() {
         let (page, truncated, next_offset) = paginate_uids(uids(1..=5), 1000, 100, false);
-        assert!(page.is_empty());
+        assert_eq!(page, [] as [rimap_imap::types::Uid; 0]);
         assert!(!truncated);
         assert_eq!(next_offset, None);
     }
@@ -1568,7 +1563,7 @@ mod tests {
     #[test]
     fn paginate_uids_offset_exactly_at_end_yields_empty_page_and_no_next_offset() {
         let (page, truncated, next_offset) = paginate_uids(uids(1..=5), 5, 100, false);
-        assert!(page.is_empty());
+        assert_eq!(page, [] as [rimap_imap::types::Uid; 0]);
         assert!(!truncated);
         assert_eq!(next_offset, None);
     }
@@ -1628,8 +1623,8 @@ mod tests {
 
     #[test]
     fn parse_message_id_tokens_empty_input_yields_empty_vec() {
-        assert!(parse_message_id_tokens("").is_empty());
-        assert!(parse_message_id_tokens("   ").is_empty());
+        assert_eq!(parse_message_id_tokens(""), [] as [String; 0]);
+        assert_eq!(parse_message_id_tokens("   "), [] as [String; 0]);
     }
 
     #[test]

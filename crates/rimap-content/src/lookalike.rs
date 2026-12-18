@@ -3,8 +3,8 @@
 //! Audits domains (extracted from headers, anchor hrefs, and body text
 //! URL tokens) and attachment filenames for TR39 mixed-script violations,
 //! homograph confusables, and punycode/IDN round-trips. The only consumer
-//! of `idna`, `addr`, `unicode-script`, `unicode-properties`, and the
-//! compiled confusables map in the workspace.
+//! of `idna`, `addr`, `unicode-script`, and the compiled confusables map in
+//! the workspace.
 //!
 //! The single public (crate-visible) entrypoint is [`audit`].
 
@@ -132,13 +132,9 @@ fn label_mixes_scripts(label: &str) -> bool {
         Script::Hangul,
         Script::Bopomofo,
     ];
-    if scripts.contains(&Script::Latin)
+    !(scripts.contains(&Script::Latin)
         && scripts.len() == 2
-        && scripts.iter().any(|s| allowed_latin_pairs.contains(s))
-    {
-        return false;
-    }
-    true
+        && scripts.iter().any(|s| allowed_latin_pairs.contains(s)))
 }
 
 /// Compute the TR39 skeleton of `domain` by mapping each char through
@@ -333,7 +329,7 @@ mod tests {
         // TR39 confusables map `m → rn`, so the skeleton differs from
         // the input even for pure ASCII. The point of the test is that
         // classification succeeds and yields a non-empty skeleton.
-        assert!(!c.skeleton.is_empty());
+        assert_ne!(c.skeleton, "");
     }
 
     #[test]
@@ -390,7 +386,7 @@ mod tests {
         let a = compute_skeleton("example.com");
         let b = compute_skeleton("example.com");
         assert_eq!(a, b);
-        assert!(!a.is_empty());
+        assert_ne!(a, "");
     }
 
     /// Pins absolute skeleton outputs so a mutant that replaces

@@ -1122,8 +1122,11 @@ mod tests {
         let entry = start.tool_matrix.first().expect("one matrix entry");
         // Empty here means *unknown*, not "nothing was protected" — see
         // `docs/audit-log.md` ("Compatibility contract").
-        assert!(entry.protected_folders.is_empty());
-        assert!(entry.expunge_folders.is_empty());
+        assert_eq!(
+            entry.protected_folders,
+            [] as [crate::record::FolderEntry; 0]
+        );
+        assert_eq!(entry.expunge_folders, [] as [crate::record::FolderEntry; 0]);
         // And the discovery state reads as `NotRun`, which is vacuous rather
         // than wrong on a line that carries no folder entries at all.
         assert_eq!(
@@ -1144,7 +1147,10 @@ mod tests {
         );
         let rec: AuditRecord = serde_json::from_str(line).unwrap();
         let start = process_start_of(&rec).expect("fixture is a process_start");
-        assert!(start.tool_matrix.is_empty());
+        assert_eq!(
+            start.tool_matrix,
+            [] as [crate::record::AccountToolMatrix; 0]
+        );
         assert_eq!(start.posture, Some(Posture::Readonly));
     }
 

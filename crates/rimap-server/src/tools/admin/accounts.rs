@@ -198,7 +198,7 @@ mod tests {
         match err {
             RimapError::UnknownAccount { name, available } => {
                 assert_eq!(name, "missing");
-                assert!(available.is_empty());
+                assert_eq!(available, [] as [String; 0]);
             }
             other => panic!("expected UnknownAccount, got {other:?}"),
         }

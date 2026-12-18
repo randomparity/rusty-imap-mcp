@@ -312,7 +312,10 @@ mod tests {
 
     #[test]
     fn sorted_uids_empty_set_yields_empty_vec() {
-        assert!(sorted_uids(std::collections::HashSet::new()).is_empty());
+        assert_eq!(
+            sorted_uids(std::collections::HashSet::new()),
+            [] as [crate::types::Uid; 0]
+        );
     }
 
     #[test]

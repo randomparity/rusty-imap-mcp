@@ -491,8 +491,7 @@ fn probe_ready_marker(project: &str) -> bool {
         .arg("-f")
         .arg("/shared/ready")
         .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+        .is_ok_and(|o| o.status.success())
 }
 
 impl Drop for DovecotHarness {
@@ -638,7 +637,7 @@ impl ReservedPort {
 /// stale and pruned at the start of a new test session. Projects younger
 /// than this are left alone so parallel test runs do not stomp on each
 /// other.
-const STALE_PROJECT_AGE: std::time::Duration = std::time::Duration::from_secs(30 * 60);
+const STALE_PROJECT_AGE: std::time::Duration = std::time::Duration::from_mins(30);
 
 fn uuid_like() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -646,8 +645,7 @@ fn uuid_like() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_nanos());
     let pid = std::process::id();
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     format!("{nanos:x}-{pid:x}-{n:x}")

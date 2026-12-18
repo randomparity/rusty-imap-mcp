@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn account_name_strings_empty() {
         let reg = AccountRegistry::new(BTreeMap::new());
-        assert!(reg.account_name_strings().is_empty());
+        assert_eq!(reg.account_name_strings(), [] as [String; 0]);
     }
 
     #[test]

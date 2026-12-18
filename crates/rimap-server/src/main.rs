@@ -851,10 +851,7 @@ fn resolve_download_dir_multi(
 /// so it complies with the `test-support` convention.
 #[cfg(feature = "test-support")]
 fn maybe_arm_audit_write_failure(audit: &rimap_audit::AuditWriter) {
-    if std::env::var("RIMAP_TEST_FORCE_NEXT_AUDIT_WRITE_FAILURE")
-        .map(|v| v == "1")
-        .unwrap_or(false)
-    {
+    if std::env::var("RIMAP_TEST_FORCE_NEXT_AUDIT_WRITE_FAILURE").is_ok_and(|v| v == "1") {
         audit.force_next_write_failure();
     }
 }

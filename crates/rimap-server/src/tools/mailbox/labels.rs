@@ -224,24 +224,20 @@ pub async fn handle_list_labels(
     )
     .await?;
 
-    let labels: Vec<String> = msg
-        .flags
-        .as_ref()
-        .map(|flags| {
-            flags
-                .iter()
-                .filter_map(|f| match f {
-                    Flag::Keyword(kw) => Some(kw.clone()),
-                    Flag::Seen
-                    | Flag::Answered
-                    | Flag::Flagged
-                    | Flag::Deleted
-                    | Flag::Draft
-                    | Flag::Recent => None,
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let labels: Vec<String> = msg.flags.as_ref().map_or_default(|flags| {
+        flags
+            .iter()
+            .filter_map(|f| match f {
+                Flag::Keyword(kw) => Some(kw.clone()),
+                Flag::Seen
+                | Flag::Answered
+                | Flag::Flagged
+                | Flag::Deleted
+                | Flag::Draft
+                | Flag::Recent => None,
+            })
+            .collect()
+    });
 
     Ok(ToolResponse::meta_only(ListLabelsMeta {
         folder: input.folder,

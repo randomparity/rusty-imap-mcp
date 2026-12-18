@@ -24,7 +24,7 @@ use rmcp::model::{
     ReadResourceResponse, ReadResourceResult, Resource, ResourceContents, ServerCapabilities,
     ServerConfig, Tool,
 };
-use rmcp::service::RequestContext;
+use rmcp::service::{MaybeSendFuture, RequestContext};
 
 use crate::boot::registry::{AccountRegistry, AccountState};
 use crate::mcp::dispatch::{PostureContext, rimap_error_to_breaker_reason, with_tool_call_ceiling};
@@ -497,10 +497,60 @@ impl ServerHandler for ImapMcpServer {
             .with_instructions(instructions)
     }
 
-    async fn initialize(
+    // rmcp's handler methods return `impl Future`; these four answer without
+    // awaiting anything, so each hands back an already-resolved future.
+    fn initialize(
         &self,
         request: InitializeRequestParams,
         context: RequestContext<RoleServer>,
+    ) -> impl Future<Output = Result<InitializeResult, ErrorData>> + MaybeSendFuture + '_ {
+        std::future::ready(self.initialize_now(request, &context))
+    }
+
+    fn list_tools(
+        &self,
+        request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> impl Future<Output = Result<ListToolsResult, ErrorData>> + MaybeSendFuture + '_ {
+        std::future::ready(self.list_tools_now(request))
+    }
+
+    fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> impl Future<Output = Result<ListResourcesResult, ErrorData>> + MaybeSendFuture + '_ {
+        std::future::ready(Ok(self.list_resources_now()))
+    }
+
+    fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> impl Future<Output = Result<ReadResourceResponse, ErrorData>> + MaybeSendFuture + '_ {
+        std::future::ready(self.read_resource_now(&request))
+    }
+
+    /// Registers the dispatch with the server's [`DispatchDrain`] and defers to
+    /// [`ImapMcpServer::dispatch_call_tool`]. rmcp runs this in a detached
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        self.drain
+            .clone()
+            .track(self.dispatch_call_tool(request, context))
+            .await
+    }
+}
+
+impl ImapMcpServer {
+    /// The `initialize` body behind [`ServerHandler::initialize`].
+    fn initialize_now(
+        &self,
+        request: InitializeRequestParams,
+        context: &RequestContext<RoleServer>,
     ) -> Result<InitializeResult, ErrorData> {
         // Keep the legacy handshake on its vendored 2025-11-25 wire schema.
         // Modern metadata-complete requests use ADR-0032's separate lifecycle;
@@ -518,10 +568,10 @@ impl ServerHandler for ImapMcpServer {
         Ok(self.get_info())
     }
 
-    async fn list_tools(
+    /// The `tools/list` body behind [`ServerHandler::list_tools`].
+    fn list_tools_now(
         &self,
         request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
         let tools = self.build_tool_catalog();
 
@@ -549,11 +599,8 @@ impl ServerHandler for ImapMcpServer {
         })
     }
 
-    async fn list_resources(
-        &self,
-        _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
-    ) -> Result<ListResourcesResult, ErrorData> {
+    /// The `resources/list` body behind [`ServerHandler::list_resources`].
+    fn list_resources_now(&self) -> ListResourcesResult {
         let mut resources: Vec<Resource> = static_doc_resources();
         resources.extend(self.registry.accounts().values().map(|state| {
             let name = state.id.as_str();
@@ -566,13 +613,13 @@ impl ServerHandler for ImapMcpServer {
                 .with_description(desc)
                 .with_mime_type("application/json")
         }));
-        Ok(ListResourcesResult::with_all_items(resources))
+        ListResourcesResult::with_all_items(resources)
     }
 
-    async fn read_resource(
+    /// The `resources/read` body behind [`ServerHandler::read_resource`].
+    fn read_resource_now(
         &self,
-        request: ReadResourceRequestParams,
-        _context: RequestContext<RoleServer>,
+        request: &ReadResourceRequestParams,
     ) -> Result<ReadResourceResponse, ErrorData> {
         let uri = &request.uri;
 
@@ -620,21 +667,6 @@ impl ServerHandler for ImapMcpServer {
         )))
     }
 
-    /// Registers the dispatch with the server's [`DispatchDrain`] and defers to
-    /// [`ImapMcpServer::dispatch_call_tool`]. rmcp runs this in a detached
-    async fn call_tool(
-        &self,
-        request: CallToolRequestParams,
-        context: RequestContext<RoleServer>,
-    ) -> Result<CallToolResponse, ErrorData> {
-        self.drain
-            .clone()
-            .track(self.dispatch_call_tool(request, context))
-            .await
-    }
-}
-
-impl ImapMcpServer {
     /// The `tools/call` body: name parsing, namespace validation, account
     /// resolution, and dispatch. Split out of the [`ServerHandler::call_tool`]
     /// trait method so that method is nothing but the drain registration —

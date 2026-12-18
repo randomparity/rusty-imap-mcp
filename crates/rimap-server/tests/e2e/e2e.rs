@@ -252,7 +252,7 @@ async fn assert_list_folders(server: &ImapMcpServer) {
         .expect("list_folders failed");
     let folders = result["meta"]["folders"].as_array().expect("folders");
     let names: Vec<&str> = folders.iter().filter_map(|f| f["name"].as_str()).collect();
-    assert!(names.contains(&"INBOX"), "INBOX not in {names:?}",);
+    assert!(names.contains(&"INBOX"), "INBOX not in {names:?}");
 }
 
 async fn seed_message(server: &ImapMcpServer) {

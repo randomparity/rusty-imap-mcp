@@ -388,7 +388,7 @@ mod tests {
                     hello world";
         let content = parse_message(raw).unwrap();
         assert_eq!(content.untrusted.body_text, "hello world");
-        assert!(content.untrusted.alternate_parts.is_empty());
+        assert_eq!(content.untrusted.alternate_parts, [] as [String; 0]);
         assert!(!content.meta.body_truncated);
     }
 
@@ -670,7 +670,7 @@ mod tests {
 
     #[test]
     fn sniff_empty_for_unknown() {
-        assert!(sniff_content_types(b"random text").is_empty());
+        assert_eq!(sniff_content_types(b"random text"), [] as [&str; 0]);
     }
 
     #[test]

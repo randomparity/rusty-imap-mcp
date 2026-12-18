@@ -215,7 +215,7 @@ mod tests {
         let json = serde_json::to_string(&ts).unwrap();
         assert!(json.starts_with('"'));
         assert!(json.ends_with("Z\""));
-        assert!(json.contains(".234"), "expected .234 ms suffix, got {json}",);
+        assert!(json.contains(".234"), "expected .234 ms suffix, got {json}");
     }
 
     #[test]

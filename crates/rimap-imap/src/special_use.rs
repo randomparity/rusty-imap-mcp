@@ -230,7 +230,7 @@ mod map_tests {
         let folders = vec![folder("INBOX", None), folder("Drafts", None)];
         let map = SpecialUseMap::from_folders(&folders);
         assert_eq!(map.drafts(), None);
-        assert!(map.all_discovered().is_empty());
+        assert_eq!(map.all_discovered(), [] as [String; 0]);
     }
 
     #[test]

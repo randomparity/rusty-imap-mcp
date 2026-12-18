@@ -832,7 +832,7 @@ async fn assert_static_doc_resources_readable(harness: &mut Harness) {
             .unwrap_or_else(|| {
                 panic!("resource {uri} contents[0].text must be a string, got {resp}")
             });
-        assert!(!text.is_empty(), "resource {uri} content must be non-empty",);
+        assert!(!text.is_empty(), "resource {uri} content must be non-empty");
         assert_eq!(
             resp["result"]["contents"][0]["mimeType"], "text/markdown",
             "resource {uri} must advertise text/markdown, got {resp}",
