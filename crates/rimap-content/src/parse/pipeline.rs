@@ -763,10 +763,24 @@ mod tests {
 
     #[test]
     fn parse_headerless_input_is_malformed() {
-        let err = parse_message(b"plain text with no header block").unwrap_err();
-        let ContentError::Malformed { .. } = err else {
+        // 0.11 parsed this (no header field, no blank line, unterminated
+        // last line) as an empty message and returned `Ok`.
+        let raw = b"plain text with no header block";
+        let err = parse_message(raw).unwrap_err();
+        let ContentError::Malformed { reason } = &err else {
             panic!("expected Malformed for headerless input, got {err:?}");
         };
+        assert_eq!(reason, "mail-parser rejected byte stream");
+        assert!(
+            !err.to_string().contains("plain text"),
+            "error echoes input: {err}"
+        );
+
+        let err = crate::parse::walk_attachment_parts(raw).unwrap_err();
+        let ContentError::Malformed { reason } = &err else {
+            panic!("expected Malformed from the attachment walk, got {err:?}");
+        };
+        assert_eq!(reason, "failed to parse RFC 5322 message");
     }
 
     #[test]
