@@ -509,11 +509,10 @@ jobs:
       # commit ever reached `main` — a tag cut off a branch is published without
       # the PR gate having seen that tree.
       #
-      # This runs on `stable` (the job's publish toolchain) where the PR job pins
-      # 1.100.1. Both halves of a run use one toolchain, so the diff stays
-      # consistent; the skew only bites if the baseline tag's code stops
-      # compiling under a future stable, which reads as a build error, not a
-      # SemVer verdict.
+      # The job asks for `stable`, but the repo-root rust-toolchain.toml outranks
+      # the `rustup default` the toolchain action sets, so this runs on the
+      # pinned dev toolchain (1.100.1), the same one the PR job pins. Both halves
+      # of a run use that one toolchain, so the diff stays consistent.
       - name: Check for SemVer breakage
         run: just semver-checks
       - name: Publish crates
