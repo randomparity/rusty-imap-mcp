@@ -102,8 +102,9 @@ fn classify_domain(raw: &str) -> Option<DomainClassification> {
 /// and Unicode forms and whether a label IDNA rejects mixes scripts as
 /// written or once UTS 46 maps it. Both readings are needed: mapping turns
 /// math-bold letters into Latin, but a failed punycode decode maps the
-/// whole label to the script-neutral U+FFFD. Converting the Unicode form per label keeps a
-/// whole-domain rule (the bidi rule) from re-marking a valid label.
+/// whole label to the script-neutral U+FFFD. Converting the Unicode form
+/// per label keeps a whole-domain rule (the bidi rule) from re-marking a
+/// valid label.
 fn convert_each_label(domain: &str) -> (String, String, bool) {
     let mut ascii = Vec::new();
     let mut unicode = Vec::new();
