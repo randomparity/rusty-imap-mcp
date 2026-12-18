@@ -74,14 +74,17 @@ Decisions:
 3. **Parser limits fail closed.** 1.0's built-in limits do not error: past
    `max_headers` (65,536) or `max_header_size` (1 MiB) the parser stops
    reading a header block and sets `PartFlags::HEADER_LIMIT`; past
-   `max_parts` (10,000, counted across nested messages) it stops adding parts
-   and sets `PartFlags::LIMIT_REACHED`. Either would silently drop headers or
+   `max_parts` (10,000, counted across nested messages) or `max_depth` (64
+   containers, multiparts and messages together) it stops adding parts and
+   sets `PartFlags::LIMIT_REACHED`. Either would silently drop headers or
    root parts that 0.11 surfaced, and a truncated header block can slip under
    `MAX_HEADER_COUNT`. `safe_parser::enforce_parser_limits` checks every
    part's flags right after the parse and returns
-   `ContentError::LimitExceeded` (`parser_header_limit` or
-   `parser_part_limit`) with a `ParseHeaderCountExceeded` or
-   `ParseMimePartCountExceeded` warning. `parse_message_inner` and
+   `ContentError::LimitExceeded` (`parser_header_limit`, `parser_part_limit`
+   or `parser_depth_limit`) with a `ParseHeaderCountExceeded`,
+   `ParseMimePartCountExceeded` or `ParseMimeDepthExceeded` warning. The part
+   limit stops the parser at exactly 10,000 parts, so `LIMIT_REACHED` with
+   fewer parts is the depth limit. `parse_message_inner` and
    `walk_attachment_parts` call it; `extract_threading_headers`,
    `extract_message_id` and `extract_subject` parse through
    `safe_parser::parse_within_limits` and return empty. `MessageParser`
@@ -123,6 +126,10 @@ it. The `Cargo.toml` audit comment records this with today's date.
    - Headerless input fails closed as `Malformed` (decision 2).
    - Nested-message parts do not count toward `MAX_MIME_PARTS`, as in 0.11;
      1.0's 10,000-part limit bounds them and fails closed (decision 3).
+   - A chain of 62 or more plain `message/rfc822` parts, which 0.11 parsed,
+     now fails as `parser_depth_limit`; multipart nesting 64 or more deep
+     reports `parser_depth_limit` where 0.11 reported `mime_depth`. Accepted:
+     both fail closed, and legitimate mail does not nest that deep.
 4. **Covered elsewhere**
    - Bypass of the HTML sanitizer: `html-oracle` nightly (HARD gate).
    - `encodify` `unsafe` audit: #952 note in `Cargo.toml`.
