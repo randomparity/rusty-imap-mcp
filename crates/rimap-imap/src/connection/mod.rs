@@ -771,10 +771,14 @@ impl Connection {
         // shutdown — leaves the guard to write the record.
         let mut emit_guard = AuthEmitGuard::new(self, &bundle, &progress);
 
-        let outcome = self
-            .connect_with_bundle(&bundle, &progress)
-            .await
-            .map_err(|err| enrich_tls_handshake_error(err, &bundle, cfg.pinned_fingerprint));
+        // A parser panic inside the connect (greeting, CAPABILITY, LOGIN
+        // reply) becomes an ordinary `Protocol` outcome here, before the emit
+        // below, so the auth record names it rather than a cut connect (#951).
+        let outcome =
+            dispatch::contain_parser_panic("connect", self.connect_with_bundle(&bundle, &progress))
+                .await
+                .map_err(|err| err.unwrap_or_else(dispatch::parser_panic_error))
+                .map_err(|err| enrich_tls_handshake_error(err, &bundle, cfg.pinned_fingerprint));
 
         let ctx = self.auth_context(&bundle, &progress);
 

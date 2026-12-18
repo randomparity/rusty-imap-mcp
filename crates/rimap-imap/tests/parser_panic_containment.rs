@@ -7,14 +7,19 @@
 //! `rfc5464::slice_to_str` unwraps `from_utf8` on a METADATA mailbox. Without
 //! containment the panic unwinds the caller's task, so an MCP request never
 //! gets a response. Each scenario asserts the returned error inside a timeout,
-//! and covers both call paths: the connect (greeting) and a command body.
+//! and covers both call paths: the connect (greeting, LOGIN reply) and a
+//! command body.
 //!
 //! Fake, no container runtime — runs on every PR.
 #![expect(clippy::expect_used, clippy::panic, reason = "tests")]
 
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rimap_fake_imap::fake_imap::{FakeImapServer, Step, login_preamble};
+use rimap_core::ErrorCode;
+use rimap_core::auth_event::{AuthEvent, AuthResult};
+use rimap_core::auth_sink::{AuthEventSink, AuthSinkError};
+use rimap_fake_imap::fake_imap::{FakeImapServer, StaticResolver, Step, login_preamble};
 use rimap_imap::error::ImapError;
 
 /// Upper bound on each call: a contained panic returns immediately.
@@ -39,13 +44,33 @@ async fn list_error(steps: Vec<Step>) -> (ImapError, FakeImapServer) {
     }
 }
 
+/// The error is exactly the fixed text: no panic payload, no server bytes.
 fn assert_contained(err: &ImapError) {
     match err {
-        ImapError::Protocol(inner) => assert!(
-            inner.to_string().contains(PANIC_TEXT),
-            "unexpected protocol error text: {inner}"
-        ),
-        other => panic!("expected ImapError::Protocol, got {other:?}"),
+        ImapError::Protocol(async_imap::error::Error::Bad(text)) => assert_eq!(text, PANIC_TEXT),
+        other => panic!("expected ImapError::Protocol(Bad(..)), got {other:?}"),
+    }
+}
+
+/// Records every auth event so a test can read the connect's verdict.
+#[derive(Debug, Default)]
+struct RecordingSink {
+    events: Mutex<Vec<AuthEvent>>,
+}
+
+impl AuthEventSink for RecordingSink {
+    fn emit_auth(&self, event: AuthEvent) -> Result<(), AuthSinkError> {
+        match self.events.lock() {
+            Ok(mut events) => {
+                events.push(event);
+                Ok(())
+            }
+            Err(poisoned) => Err(AuthSinkError::new(
+                ErrorCode::Internal,
+                "recording sink lock poisoned",
+                Box::new(std::io::Error::other(poisoned.to_string())),
+            )),
+        }
     }
 }
 
@@ -63,6 +88,44 @@ async fn greeting_alert_with_non_ascii_text_is_contained() {
     let (err, server) = list_error(vec![Step::Send(b"* OK [ALERT]\xc3\xa9\r\n".to_vec())]).await;
     assert_contained(&err);
     assert_eq!(login_count(&server), 0, "no LOGIN after a failed greeting");
+}
+
+/// Connect path after the credential is sent: the tagged LOGIN reply panics
+/// the parser. The auth record names the real outcome, `ERR_IMAP_PROTOCOL`,
+/// not the `ERR_CANCELLED` a cut connect would write.
+#[tokio::test]
+async fn login_reply_panic_is_contained_and_audited_as_protocol() {
+    let server = FakeImapServer::start(vec![
+        Step::Send(b"* OK fake ready\r\n".to_vec()),
+        Step::Expect { verb: "CAPABILITY" },
+        Step::Send(b"* CAPABILITY IMAP4rev1 UIDPLUS\r\n".to_vec()),
+        Step::Reply {
+            text: "OK CAPABILITY completed",
+        },
+        Step::Expect { verb: "LOGIN" },
+        Step::Send(b"A0002 OK [ALERT]\xc3\xa9\r\n".to_vec()),
+    ])
+    .await;
+    let sink = Arc::new(RecordingSink::default());
+    let conn = server.connection_with(
+        "user@example.com",
+        Arc::new(StaticResolver),
+        sink.clone(),
+        Duration::from_secs(1),
+    );
+    let call = tokio::spawn(async move { conn.list_folders("*").await });
+    let joined = tokio::time::timeout(DEADLINE, call)
+        .await
+        .expect("list_folders must return within the deadline");
+    let err = joined
+        .expect("a parser panic must not escape list_folders")
+        .expect_err("a panicking LOGIN reply fails the connect");
+    assert_contained(&err);
+
+    let events = sink.events.lock().expect("recording sink mutex").clone();
+    assert_eq!(events.len(), 1, "one auth record per connect: {events:?}");
+    assert_eq!(events[0].result, AuthResult::Failure);
+    assert_eq!(events[0].error_code, Some(ErrorCode::ImapProtocol));
 }
 
 /// Command path: the tagged completion of LIST panics the parser. The fake
@@ -98,17 +161,18 @@ async fn unsolicited_metadata_with_invalid_mailbox_is_contained() {
 /// After a contained panic in a command body the session is poisoned, so the
 /// next call reconnects (a second LOGIN) instead of reusing the old session.
 ///
-/// The first connection stalls for 2s after the panicking line, longer than
-/// the fake's 1s command timeout. A reused session would send LIST into that
-/// stall and fail with `Timeout`; only a reconnect reaches the second
-/// connection (5s connect timeout) and its contained panic.
+/// A reused session fails differently: it sends LIST into the first
+/// connection, which stalls for 1.5s after the panicking line (longer than the
+/// fake's 1s command timeout), and never logs in a second time. The fake
+/// accepts connections one at a time, so the reconnect itself waits out that
+/// stall: about 1.5s of the second call's 5s connect timeout and deadline.
 #[tokio::test]
 async fn contained_panic_poisons_the_session() {
     let mut steps = login_preamble("IMAP4rev1 UIDPLUS");
     steps.extend([
         Step::Expect { verb: "LIST" },
         Step::Send(b"A0004 OK [READ-WRITE]\xff\r\n".to_vec()),
-        Step::Stall(Duration::from_secs(2)),
+        Step::Stall(Duration::from_millis(1500)),
     ]);
     let server = FakeImapServer::start(steps).await;
     let conn = server.connection("user@example.com");
