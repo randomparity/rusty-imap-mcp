@@ -1092,7 +1092,7 @@ allowed_base_dir = "{}"
         drop(stdin);
         let wait_began = Instant::now();
         let Ok(reaped) = timeout(SHUTDOWN_TIMEOUT, child.wait()).await else {
-            let stderr = std::fs::read_to_string(&stderr_log).unwrap_or_default();
+            let stderr = read_stderr_for_report(&stderr_log);
             panic!(
                 "{}",
                 shutdown_timeout_report(wait_began.elapsed(), &stderr, tempdir.path())
@@ -1117,6 +1117,16 @@ fn shutdown_timeout_report(waited: Duration, stderr: &str, tempdir: &std::path::
         "server did not exit within {SHUTDOWN_TIMEOUT:?} of stdin EOF (waited {waited:?})\n\
          --- captured stderr (tempdir redacted) ---\n{redacted}"
     )
+}
+
+/// Read the server's stderr log for a failure report. Decodes lossily so one
+/// non-UTF-8 byte cannot blank the whole log, and names a read failure by its
+/// kind only (no path) so it cannot pass for a server that logged nothing.
+fn read_stderr_for_report(stderr_log: &std::path::Path) -> String {
+    match std::fs::read(stderr_log) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(err) => format!("<stderr log unreadable: {:?}>", err.kind()),
+    }
 }
 
 /// Replace every occurrence of each tempdir spelling with `<tempdir>`, longest
@@ -1478,7 +1488,28 @@ mod read_probe_tests {
 
 #[cfg(test)]
 mod shutdown_report_tests {
-    use super::{Duration, SHUTDOWN_TIMEOUT, redact_tempdir, shutdown_timeout_report};
+    use super::{
+        Duration, SHUTDOWN_TIMEOUT, read_stderr_for_report, redact_tempdir, shutdown_timeout_report,
+    };
+
+    /// An unreadable log must say so rather than render as a server that
+    /// logged nothing, and a non-UTF-8 byte must not discard the whole log.
+    #[test]
+    fn read_stderr_for_report_names_failures_and_keeps_lossy_text() {
+        let tempdir = tempfile::TempDir::new().expect("tempdir");
+        let missing = tempdir.path().join("absent.log");
+        assert_eq!(
+            read_stderr_for_report(&missing),
+            "<stderr log unreadable: NotFound>"
+        );
+
+        let mixed = tempdir.path().join("mixed.log");
+        std::fs::write(&mixed, b"INFO before \xff after\n").expect("write log");
+        assert_eq!(
+            read_stderr_for_report(&mixed),
+            "INFO before \u{fffd} after\n"
+        );
+    }
 
     /// The macOS shape the ordering exists for: the raw tempdir is a suffix of
     /// its canonical form. Passing the raw form first must still redact the
