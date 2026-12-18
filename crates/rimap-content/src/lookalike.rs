@@ -255,13 +255,8 @@ fn extract_domain_from_url(url: &str) -> Option<String> {
         Some((_user, h)) => h,
         None => host_with_userinfo,
     };
-    // linkify 0.12 keeps a `[...]` group glued to a host, before it
-    // (`[::1]example.com`) or after it (`example.com[1]`).
-    let host = match host.strip_prefix('[') {
-        Some(rest) => rest.split_once(']').map_or("", |(_ipv6, after)| after),
-        None => host,
-    };
-    let host = host.split([':', '[']).next().unwrap_or(host);
+    let host = strip_bracket_groups(host);
+    let host = host.split(':').next().unwrap_or(&host);
     let host = host.strip_prefix("www.").unwrap_or(host);
     // cargo-mutants: known-equivalent — `||` vs `&&` here is observably
     // identical: `host.is_empty()` implies `!host.contains('.')`, so
@@ -275,6 +270,24 @@ fn extract_domain_from_url(url: &str) -> Option<String> {
         return None;
     }
     Some(host.to_string())
+}
+
+/// Remove every `[...]` group from `host` and join what remains, so
+/// `a[::1]b.com` becomes `ab.com`. linkify 0.12 keeps such groups glued
+/// to a host, stacked or between labels. Groups nest; an unmatched `]`
+/// is dropped, and an unmatched `[` drops the rest of the host.
+fn strip_bracket_groups(host: &str) -> String {
+    let mut kept = String::with_capacity(host.len());
+    let mut depth = 0usize;
+    for ch in host.chars() {
+        match ch {
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            _ if depth == 0 => kept.push(ch),
+            _ => {}
+        }
+    }
+    kept
 }
 
 /// Classify `domain` and push any warnings produced. Emits at most
@@ -640,6 +653,64 @@ mod tests {
             Some("p\u{0430}ypal.com".to_string())
         );
         assert_eq!(extract_domain_from_url("http://[2001:db8::1]:8080/x"), None);
+    }
+
+    #[test]
+    fn extract_domain_from_url_removes_every_bracket_group() {
+        assert_eq!(
+            extract_domain_from_url("https://[::1][::2]p\u{0430}ypal.com/a"),
+            Some("p\u{0430}ypal.com".to_string())
+        );
+        assert_eq!(
+            extract_domain_from_url("https://a[::1]p\u{0430}ypal.com/a"),
+            Some("ap\u{0430}ypal.com".to_string())
+        );
+        assert_eq!(
+            extract_domain_from_url("https://www.[::1]p\u{0430}ypal.com[2]:8080/a"),
+            Some("p\u{0430}ypal.com".to_string())
+        );
+    }
+
+    #[test]
+    fn strip_bracket_groups_handles_nested_and_unmatched() {
+        assert_eq!(super::strip_bracket_groups("[[x]]p.com"), "p.com");
+        assert_eq!(super::strip_bracket_groups("a[x[y]z]b.com"), "ab.com");
+        assert_eq!(super::strip_bracket_groups("p]a.com"), "pa.com");
+        assert_eq!(super::strip_bracket_groups("p.com[1"), "p.com");
+        assert_eq!(super::strip_bracket_groups("[::1]"), "");
+        assert_eq!(super::strip_bracket_groups("plain.com"), "plain.com");
+    }
+
+    #[test]
+    fn audit_body_url_with_stacked_or_interior_brackets_flagged() {
+        for (url, ascii, unicode) in [
+            (
+                "https://[::1][::2]p\u{0430}ypal.com/a",
+                "xn--pypal-4ve.com",
+                "p\u{0430}ypal.com",
+            ),
+            (
+                "https://a[::1]p\u{0430}ypal.com/a",
+                "xn--apypal-4nf.com",
+                "ap\u{0430}ypal.com",
+            ),
+        ] {
+            let body = format!("see {url} now");
+            let warnings = run_audit(&empty_meta(), &body, &[]);
+            let mixed: Vec<_> = warnings
+                .iter()
+                .filter(|w| w.code == WarningCode::LookalikeMixedScript)
+                .map(|w| (w.detail.clone(), w.location.as_deref()))
+                .collect();
+            assert_eq!(
+                mixed,
+                vec![(
+                    Some(format!("domain={ascii},unicode={unicode}")),
+                    Some("body:text")
+                )],
+                "{url}: got {warnings:?}"
+            );
+        }
     }
 
     #[test]
