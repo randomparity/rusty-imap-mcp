@@ -24,23 +24,30 @@ reported, until an admin edited branch protection.
 2. **The dev toolchain is the newest stable release at least two weeks old**
    when it is bumped: 1.100.1 here. `rust-toolchain.toml` and every pinned
    `toolchain:` in the workflows carry the same value.
-3. **Sub-workspaces (`fuzz`, `html-oracle`) declare `rust-version` equal to the
-   dev toolchain**, which keeps them at or above the workspace MSRV. The
-   `html-oracle checks` job is pinned to that toolchain.
+3. **The `fuzz` and `html-oracle` sub-workspaces declare `rust-version` equal
+   to the dev toolchain.** That keeps them at or above the workspace MSRV, and
+   the `html-oracle checks` job is pinned to that toolchain.
+   `crates/rimap-server/fuzz` declares no floor and is out of this record.
 4. **The MSRV CI job is named `test (MSRV)`.** The version lives only in its
    `toolchain:` input, the justfile `MSRV`, and `[workspace.package]
    rust-version`. A later floor raise changes no required context.
 
 ## Consequences
 
-- The PR that renames the job is the last one that needs a branch-protection
-  edit. An admin replaces the required context `test (MSRV 1.88.0)` with
-  `test (MSRV)`, then merges that PR. Before the swap the PR shows BLOCKED.
+- Unless it is reverted, the PR that renames the job is the last one that
+  needs a branch-protection edit. An admin replaces the required context
+  `test (MSRV 1.88.0)` with `test (MSRV)` just before merging that PR. Until
+  the swap, that PR shows BLOCKED. After it, every other open PR stays blocked
+  until it updates from `main`. A revert needs the reverse swap.
 - The job name no longer shows the floor. Readers find it in the justfile or
   the workspace manifest.
 - Raising the dev toolchain surfaces new rustc and clippy diagnostics. They are
   fixed in the same PR, so `just ci` stays at zero warnings.
 - Users building from source need Rust 1.98.0 or newer.
+- Release containers compile with the `rust-toolchain.toml` channel, which
+  rustup installs in the container. The image tag supplies only the bookworm
+  userland. `rust:1.98.0-bookworm` has no linux/s390x image, so the s390x leg
+  uses `rust:1.97.0-bookworm`.
 
 ## Considered & rejected
 
@@ -54,6 +61,6 @@ reported, until an admin edited branch protection.
   still blocks #926.
 - **Set the MSRV equal to the dev toolchain.** judgment: it raises the floor
   for source builders without a dependency that needs it.
-- **Set the sub-workspace floors to the workspace MSRV.** judgment: those
-  crates are built only with the pinned dev toolchain or nightly, so a lower
-  declared floor is never verified.
+- **Set the sub-workspace floors to the workspace MSRV.** judgment: this
+  breaks the existing convention that these crates track the toolchain they
+  are linted and built with, and nothing ever builds them on 1.98.0.
