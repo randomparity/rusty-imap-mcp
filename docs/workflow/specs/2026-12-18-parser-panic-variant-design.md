@@ -55,13 +55,18 @@ caller. Two defects follow:
 
 1. Actors and deployments: an MCP client agent calling tools against a configured account; a
    local operator running `--dry-run`. The untrusted party is the IMAP server.
-2. Invariants and assets: a mutating op that may have committed is never reported as plain
-   failure; error text carries no panic payload or server bytes; the public `ErrorCode` set and
+2. Invariants and assets: for a contained panic in a `Connection` op marked
+   `Idempotency::Mutating`, the `ImapError` and the MCP error message built from its `Display`
+   state that the outcome is unknown; error text carries no panic payload or server bytes; the public `ErrorCode` set and
    each existing variant's mapping are unchanged; the poisoned session is still dropped.
 3. Accepted failure classes: a panic outside the parser (op code, rustls callback) inside a
    mutating body also reports `outcome_unknown`; this is correct, since such a panic can also
    follow a sent command. A read-only op whose panic is contained says nothing about outcome,
    because it has none. Under `panic = "abort"` nothing is caught, as before.
+   Readers that keep only `ErrorCode` see `ERR_IMAP_PROTOCOL` and lose the outcome-unknown
+   text: the best-effort APPEND-to-Sent in `send_email`/`forward` (`SentCopyInfo.failure_code`)
+   and the tool-call audit `error_code`. Carrying it there needs a new `ErrorCode` or a new
+   public field, which the charter excludes (operator-owned; reported as a follow-up candidate).
 4. Covered elsewhere: the default panic hook printing the payload to stderr, and escaping the
    dry-run `unavailable (...)` line — campaign follow-ups, not this change.
 
