@@ -71,9 +71,11 @@ header text folding and encoding only (five safe-code files).
 - Accepted failure classes: unpinned 2.x byte changes listed in Problem (long ASCII subject
   folding, long ASCII parameter continuations, control characters as encoded-words) —
   RFC-conformant per upstream; the first two are pinned and round-tripped by the new
-  snapshot, control-character encoding is not exercised by any test; memory-safety defects inside encodify's
-  `unsafe` SIMD kernels — accepted dependency risk on the audit above, the same publisher
-  already supplies the inbound parser.
+  snapshot, control-character encoding is not exercised by any test; memory-safety defects
+  in encodify's `unsafe` code (the SIMD kernels and the buffer/append helpers listed in the
+  audit), whose worst outbound consequence is uninitialised heap bytes in sent mail —
+  accepted dependency risk on the audit above, the same publisher already supplies the
+  inbound parser.
 - Covered elsewhere: advisories and licences — `cargo deny` (`just deny`, pre-push); real-SMTP
   delivery — Docker e2e suites in `just ci`; the mail-parser 1.0 port — #926.
 
