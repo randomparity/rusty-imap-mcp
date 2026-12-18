@@ -58,13 +58,17 @@ pub fn extract_message_id(raw: &[u8]) -> Option<String> {
 /// characters: a decoded encoded-word can contain bare CR/LF that
 /// `mail_parser` does not neutralize, which would enable header injection
 /// into a re-sent message. Returns `None` when the input is unparsable or
-/// carries no `Subject`.
+/// carries no or a blank `Subject`.
 #[must_use]
 pub fn extract_subject(raw: &[u8]) -> Option<String> {
     crate::parse::safe_parser::safe_parse(raw)
         .ok()
         .flatten()
-        .and_then(|m| m.subject().map(ToString::to_string))
+        .and_then(|m| {
+            m.subject()
+                .filter(|subject| !subject.is_empty())
+                .map(ToString::to_string)
+        })
 }
 
 /// Sanitized outbound HTML plus the warnings raised while stripping it.
@@ -213,6 +217,7 @@ mod extract_message_id_tests {
             "expected id to contain abc-123@example.com, got {id:?}",
         );
     }
+
     #[test]
     fn extract_subject_blank_is_none() {
         assert_eq!(

@@ -4,8 +4,6 @@
 //! `attachments::build_attachment_meta` and reused by the crate's
 //! filename-hardening tests.
 
-use mail_parser::MimeHeaders;
-
 use crate::output::{SecurityWarning, WarningCode};
 use crate::parse::MAX_HEADER_BYTES;
 use crate::parse::safe_parser::safe_parse;
