@@ -262,8 +262,9 @@ impl Connection {
         // session sitting in the slot when the lock finally comes back (#629).
         //
         // A contained parser panic also stays armed: the panic left the
-        // session mid-response, the same desync as a cut command. Only
-        // `contain_parser_panic` builds `ParserPanic`, so the match is exact.
+        // session mid-response, the same desync as a cut command. On this
+        // path only `contain_parser_panic` builds `ParserPanic`, so the match
+        // is exact.
         let panicked = matches!(outcome, Err(ImapError::ParserPanic { .. }));
         if !panicked && !is_transport_failure(&outcome) {
             guard.disarm();

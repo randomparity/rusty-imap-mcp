@@ -186,7 +186,8 @@ async fn unsolicited_metadata_with_invalid_mailbox_is_contained() {
 
 /// Mutating command path: the tagged completion of CREATE panics the parser.
 /// The server may already have created the folder, so the error must say the
-/// outcome is unknown rather than read as a plain failure.
+/// outcome is unknown rather than read as a plain failure, and the op must not
+/// be re-sent: exactly one CREATE reaches the server.
 #[tokio::test]
 async fn create_folder_tagged_reply_panic_reports_outcome_unknown() {
     let mut steps = login_preamble("IMAP4rev1 UIDPLUS");
@@ -204,6 +205,12 @@ async fn create_folder_tagged_reply_panic_reports_outcome_unknown() {
         .expect("a parser panic must not escape create_folder")
         .expect_err("a panicking CREATE reply fails the call");
     assert_contained(&err, "create_folder", true);
+    let creates = server
+        .recorded()
+        .iter()
+        .filter(|line| line.contains(" CREATE "))
+        .count();
+    assert_eq!(creates, 1, "a mutating op is never retried");
 }
 
 /// After a contained panic in a command body the session is poisoned, so the
