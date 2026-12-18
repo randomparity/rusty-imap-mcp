@@ -191,6 +191,11 @@ fn snapshot_lookalike_bracket_groups() {
 }
 
 #[test]
+fn snapshot_lookalike_idna_invalid_label() {
+    snapshot_one("lookalike-idna-invalid-label");
+}
+
+#[test]
 fn snapshot_calendar_invite_injection() {
     snapshot_one("calendar-invite-injection");
 }
