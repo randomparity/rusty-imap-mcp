@@ -87,6 +87,7 @@ not cleanup.
 
 | Fixture | Attack class |
 |---------|--------------|
+| `lookalike-bracket-groups` | Body URLs with stacked and interior `[...]` groups around a Cyrillic `а` homograph of `paypal.com` → `lookalike_mixed_script`. |
 | `lookalike-filename-rlo-bidi` | Attachment filename with U+202E RLO disguising an `.exe` → `lookalike_filename_extension_spoof`. |
 | `lookalike-homograph-paypal` | Cyrillic `а` homograph of `paypal.com` in `From`/`href` → mixed-script + idn-punycode. |
 | `lookalike-idn-positive` | Legitimate IDN (`münchen.de`) → informational `lookalike_idn_punycode`, no false alarm. |
