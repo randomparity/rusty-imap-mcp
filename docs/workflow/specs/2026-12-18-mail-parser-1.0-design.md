@@ -111,7 +111,19 @@ Decisions:
    nothing reads inside nested messages. `parse_message_inner` and
    `walk_attachment_parts` call it; `extract_threading_headers`,
    `extract_message_id` and `extract_subject` parse through
-   `safe_parser::parse_within_limits` and return empty. `MessageParser`
+   `safe_parser::parse_within_limits` and return empty;
+   `attachment_filename_from_params` (the `list_attachments` BODYSTRUCTURE
+   path) withholds the name with a `ParseAttachmentFilenameRewritten`
+   warning (`reason=param_limit`), so a padded disposition cannot swap in
+   the type `name` as a decoy. These six are every production parse in
+   `rimap-content`; rimap-server reaches mail-parser only through them.
+   The `parse_callers_enforce_parser_limits` test fails when production code
+   outside `safe_parser` constructs a `MessageParser` or calls `safe_parse`
+   without `enforce_parser_limits`. Left on bare `MessageParser` on purpose:
+   test code that parses our own built output (`message_builder.rs`, the
+   e2e SMTP tests, `bodies.rs` tests) and `html-oracle`'s corpus loader, a
+   developer tool over a pinned, curated corpus whose limit behavior the
+   oracle does not test. `MessageParser`
    keeps its defaults, and the `MAX_*` limits still apply after the parse.
 
 Supply chain: `hashify` 0.2.9 → 0.3.2 (Stalwart Labs, Apache-2.0 OR MIT): no
