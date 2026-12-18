@@ -32,9 +32,9 @@ each label alone is valid.
   no raw bytes of a failed label.
 - Accepted: a host whose every label is invalid and single-script raises nothing; no label
   holds a readable lookalike, and an "unparsable host" warning would be a new public code.
-- Accepted: an IDNA-invalid href never reaches the audit end to end, because ammonia drops an
-  href `url::Url::parse` rejects (ammonia 4.2.6, url 2.5.9, probed); the href arm is
-  unit-tested through `audit` only.
+- Accepted: an absolute IDNA-invalid href never reaches the audit, because ammonia drops an
+  href `url::Url::parse` rejects (ammonia 4.2.6, url 2.5.9, probed); a scheme-less one does
+  and takes this fallback. The href arm is unit-tested through `audit` only.
 - Covered elsewhere: none.
 
 ## Success
