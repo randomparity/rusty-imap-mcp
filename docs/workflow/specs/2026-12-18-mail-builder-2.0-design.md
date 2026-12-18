@@ -41,16 +41,20 @@ of all controls by `forwarded_subject`.
    attachment filename trigger the 2.x folding and RFC 2231 continuation forms, with
    `mail-parser` round-trip assertions on the subject, disposition filename and `name`.
 4. Comments in `message_builder.rs` that name `mail_builder` 1.0 behaviour are restated for 2.0
-   where still true. No code change, no ADR, no `deny.toml` change (`cargo deny` passes).
+   where still true. No production code change, no ADR, no `deny.toml` change (`cargo deny` passes).
 
 encodify audit (1.0.3 source): `build.rs` reads only `CARGO_CFG_TARGET_ARCH`,
 `CARGO_CFG_TARGET_FEATURE` and `CARGO_CFG_ENCODIFY_SCALAR` and emits `rustc-cfg` lines for SIMD
 kernel selection; no proc-macros; `unsafe_code = "deny"` crate-wide but `#![allow]` in 28
 non-test modules — the SIMD kernels and the encode/decode paths that use them (249 non-test
-lines matching `unsafe {` or `unsafe fn`; `undocumented_unsafe_blocks` denied); no `std::fs`, `std::net`, `std::process` or env access in `src/`; deps `memchr`,
-`simdutf8`; Apache-2.0 OR MIT; same publisher (Stalwart Labs) as mail-builder and mail-parser.
-mail-builder 2.0.2 keeps `#![forbid(unsafe_code)]` and no `build.rs`. The supply-chain
-reviewer reviews this audit and the lock diff.
+lines matching `unsafe {` or `unsafe fn`; `undocumented_unsafe_blocks` denied); no
+`std::fs`, `std::net`, `std::process` or env access in `src/`; deps `memchr`, `simdutf8`;
+Apache-2.0 OR MIT; same publisher (Stalwart Labs) as mail-builder and mail-parser.
+mail-builder 2.0.2 keeps `#![forbid(unsafe_code)]` and no `build.rs`; besides encodify it adds
+a `web-time` edge declared only for `wasm32-unknown-unknown`, which is already locked and not
+compiled for this workspace's targets. encodify is a new dependency, not a `base64`
+replacement here: mail-builder 1.0 had no `base64` edge. The supply-chain reviewer reviews
+this audit and the lock diff.
 
 ## Failure model
 
