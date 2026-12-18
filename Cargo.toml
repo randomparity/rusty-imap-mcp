@@ -145,7 +145,7 @@ rand = "0.10"
 # dependency (gethostname), no build.rs or proc-macros; unsafe forbidden.
 # Outbound byte snapshots pin folding, encoded words, and RFC 2231 parameters.
 # Requires Rust 1.88, matching the workspace MSRV.
-mail-builder = "1.0"
+mail-builder = "2.0"
 # Re-audited 0.11.5 -> 0.11.9 on 2026-10-21 (SC-DEP-09): no build.rs or
 # added unsafe/fs/process/network source. Header-name mapping and address /
 # folded Received parsing changed; content corpus and snapshots verify output.
