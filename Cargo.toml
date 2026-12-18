@@ -149,7 +149,7 @@ mail-builder = "1.0"
 # Re-audited 0.11.5 -> 0.11.9 on 2026-10-21 (SC-DEP-09): no build.rs or
 # added unsafe/fs/process/network source. Header-name mapping and address /
 # folded Received parsing changed; content corpus and snapshots verify output.
-mail-parser = "0.11"
+mail-parser = "1.0"
 # encoding_rs 0.8.42 re-audit (2026-10-21, SC-PROC-01): new build.rs only
 # emits rustversion-selected SIMD workaround cfgs; no fs/network/process use.
 # multiversion_no_op 1.0.0 (MIT OR Apache-2.0, same author) is a no_std
