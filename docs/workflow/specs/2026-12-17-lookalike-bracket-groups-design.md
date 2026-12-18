@@ -11,13 +11,13 @@ lookalike pass never classifies the mixed-script domain.
 ## Scope
 
 Fix the scan rather than accept the class (the issue allows both; the campaign prefers
-the fix). After the userinfo split, a new private helper `strip_bracket_groups` removes
-every bracket group from the host. It tracks nesting depth, drops `[`, `]` and every
-character inside a group, drops an unmatched `]`, and drops everything after an
-unmatched `[`. Remaining characters are joined in order: `a[::1]pаypal.com` becomes
-`apаypal.com`; `[::1][::2]pаypal.com` becomes `pаypal.com`. The host is then cut at
-the first `:` and `www.` is stripped, as today. The helper replaces the leading-group
-case and the `[` cut. Rejected: keep only the text after the last group. judgment: it
+the fix). After the userinfo split, each `[.]` (the defang spelling of a dot) becomes
+`.`, then a new private helper `strip_bracket_groups` removes every bracket group. It
+tracks nesting depth, drops `[`, `]` and every character inside a group, drops an
+unmatched `]`, and drops everything after an unmatched `[`. The rest is joined in
+order: `a[::1]pаypal.com` becomes `apаypal.com`. The host is then cut at the first `:`
+and `www.` is stripped, as today. The helper replaces the leading-group case and the
+`[` cut. Rejected: keep only the text after the last group. judgment: it
 drops a Latin segment that may carry the mixed label. Clean extension of the existing
 owner; `html/mismatch.rs` is unchanged. The anchor-href pass shares the function, but
 ammonia already drops such hrefs (`url` rejects bracketed hosts), so that gain is defensive.
@@ -45,7 +45,7 @@ ammonia already drops such hrefs (`url` rejects bracketed hosts), so that gain i
 3. Both triggers fail on the base commit.
 4. `pаypal.com[1]` and `[::1]pаypal.com` still yield `pаypal.com`;
    `http://[2001:db8::1]:8080/x` still yields `None`.
-5. Nested (`[[x]]`), unmatched `]` and unmatched `[` reduce as stated in Scope.
+5. Nested (`[[x]]`), unmatched `]`, unmatched `[` and `[.]` reduce as stated in Scope.
 6. An injection-corpus fixture with both triggers requires `lookalike_mixed_script`.
 
 ## Validation
