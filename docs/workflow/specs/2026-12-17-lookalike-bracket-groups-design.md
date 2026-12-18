@@ -5,8 +5,8 @@
 `extract_domain_from_url` (`crates/rimap-content/src/lookalike.rs`) skips one leading
 `[...]` group, then cuts the host at the first `:` or `[`. A host with stacked groups
 (`https://[::1][::2]pаypal.com/a`) or an interior group (`https://a[::1]pаypal.com/a`;
-`а` is Cyrillic U+0430) reduces to an empty or single-label host, so the body-text and
-anchor-href lookalike passes never classify the mixed-script domain.
+`а` is Cyrillic U+0430) reduces to an empty or single-label host, so the body-text
+lookalike pass never classifies the mixed-script domain.
 
 ## Scope
 
@@ -19,15 +19,15 @@ unmatched `[`. Remaining characters are joined in order: `a[::1]pаypal.com` bec
 the first `:` and `www.` is stripped, as today. The helper replaces the leading-group
 case and the `[` cut. Rejected: keep only the text after the last group. judgment: it
 drops a Latin segment that may carry the mixed label. Clean extension of the existing
-owner; both passes calling `extract_domain_from_url` gain the fix. `html/mismatch.rs`
-is unchanged.
+owner; `html/mismatch.rs` is unchanged. The anchor-href pass shares the function, but
+ammonia already drops such hrefs (`url` rejects bracketed hosts), so that gain is defensive.
 
 ### Failure model
 
 - Actors and deployments: a remote email sender controls body text and anchor hrefs;
   the local MCP server parses them for an agent operator.
 - Invariants and assets: a mixed-script host label split by bracket groups, within the
-  scanned body or an anchor href, raises `lookalike_mixed_script`; plain hosts and
+  scanned body, raises `lookalike_mixed_script`; plain hosts and
   bracketed IPv6 literals reduce as before.
 - Accepted failure classes: joining segments can create a mixed label no single
   segment had (a bracketed host is not a valid URL host, so the warning is tolerated);
