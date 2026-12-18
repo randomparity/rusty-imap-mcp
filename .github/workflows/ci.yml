@@ -209,6 +209,11 @@ jobs:
     # for the case where nextest's per-test kill does not land. The MSRV job
     # runs no e2e binaries (no RIMAP_REQUIRE_DOCKER step), so 45 min is enough.
     timeout-minutes: 45
+    # rust-toolchain.toml outranks the `rustup default` the toolchain action
+    # sets, so without this override every cargo step below would build on the
+    # dev toolchain and the job would not test the floor at all.
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -218,6 +223,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.98.0) # zizmor: ignore[superfluous-actions]
         with:
           toolchain: 1.98.0
+      - name: Fail unless the active compiler is the MSRV
+        run: |
+          active="$(rustc --version)"
+          echo "$active"
+          case "$active" in
+            "rustc $RUSTUP_TOOLCHAIN "*) ;;
+            *) echo "::error::expected rustc $RUSTUP_TOOLCHAIN, got: $active"; exit 1 ;;
+          esac
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           key: msrv
