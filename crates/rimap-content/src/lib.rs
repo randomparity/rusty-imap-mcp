@@ -213,4 +213,15 @@ mod extract_message_id_tests {
             "expected id to contain abc-123@example.com, got {id:?}",
         );
     }
+    #[test]
+    fn extract_subject_blank_is_none() {
+        assert_eq!(
+            super::extract_subject(b"From: a@example\r\nSubject:\r\n\r\nbody"),
+            None
+        );
+        assert_eq!(
+            super::extract_subject(b"From: a@example\r\nSubject: hi\r\n\r\nbody").as_deref(),
+            Some("hi"),
+        );
+    }
 }
