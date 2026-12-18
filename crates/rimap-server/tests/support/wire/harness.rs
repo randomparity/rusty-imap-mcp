@@ -1103,25 +1103,34 @@ allowed_base_dir = "{}"
 }
 
 /// Render the [`Harness::shutdown_and_wait`] timeout as a public-safe report:
-/// the budget, the elapsed wait, and the server's captured stderr with every
-/// occurrence of the test's tempdir replaced by `<tempdir>`, because CI logs
-/// are public and the tempdir embeds the runner's temp path.
-///
-/// The canonical form is replaced first: on macOS `/var/...` canonicalizes to
-/// `/private/var/...`, which contains the raw form as a suffix, so the reverse
-/// order would leave a `/private` prefix behind.
+/// the budget, the elapsed wait, and the server's captured stderr with the
+/// test's tempdir redacted by [`redact_tempdir`], because CI logs are public
+/// and the tempdir embeds the runner's temp path. Both the raw and the
+/// canonical spelling are redacted, since the server may log either.
 fn shutdown_timeout_report(waited: Duration, stderr: &str, tempdir: &std::path::Path) -> String {
-    let mut redacted = stderr.to_owned();
-    for path in [tempdir.canonicalize().ok(), Some(tempdir.to_path_buf())]
-        .into_iter()
-        .flatten()
-    {
-        redacted = redacted.replace(&*path.to_string_lossy(), "<tempdir>");
-    }
+    let canonical = tempdir.canonicalize().ok();
+    let canonical = canonical.as_deref().map(std::path::Path::to_string_lossy);
+    let raw = tempdir.to_string_lossy();
+    let spellings: Vec<&str> = canonical.as_deref().into_iter().chain([&*raw]).collect();
+    let redacted = redact_tempdir(stderr, &spellings);
     format!(
         "server did not exit within {SHUTDOWN_TIMEOUT:?} of stdin EOF (waited {waited:?})\n\
          --- captured stderr (tempdir redacted) ---\n{redacted}"
     )
+}
+
+/// Replace every occurrence of each tempdir spelling with `<tempdir>`, longest
+/// spelling first. On macOS `/var/...` canonicalizes to `/private/var/...`,
+/// which contains the raw form as a suffix, so redacting the shorter spelling
+/// first would leave a `/private` fragment behind.
+fn redact_tempdir(text: &str, spellings: &[&str]) -> String {
+    let mut longest_first = spellings.to_vec();
+    longest_first.sort_by_key(|spelling| std::cmp::Reverse(spelling.len()));
+    longest_first
+        .into_iter()
+        .fold(text.to_owned(), |acc, spelling| {
+            acc.replace(spelling, "<tempdir>")
+        })
 }
 
 /// Lightweight harness variant used by transport-failure regression
@@ -1469,7 +1478,19 @@ mod read_probe_tests {
 
 #[cfg(test)]
 mod shutdown_report_tests {
-    use super::{Duration, SHUTDOWN_TIMEOUT, shutdown_timeout_report};
+    use super::{Duration, SHUTDOWN_TIMEOUT, redact_tempdir, shutdown_timeout_report};
+
+    /// The macOS shape the ordering exists for: the raw tempdir is a suffix of
+    /// its canonical form. Passing the raw form first must still redact the
+    /// whole canonical path, not leave a `/private` fragment behind.
+    #[test]
+    fn redact_tempdir_handles_a_raw_path_nested_in_its_canonical_form() {
+        let stderr = "at /private/var/T/.tmpX/a and /var/T/.tmpX/b";
+
+        let redacted = redact_tempdir(stderr, &["/var/T/.tmpX", "/private/var/T/.tmpX"]);
+
+        assert_eq!(redacted, "at <tempdir>/a and <tempdir>/b");
+    }
 
     /// #971: the timeout report reaches a public CI log, so the tempdir —
     /// which embeds the runner's home or temp path — must not survive into
