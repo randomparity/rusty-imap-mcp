@@ -1516,8 +1516,10 @@ mod shutdown_report_tests {
             !report.contains(&canonical),
             "canonical tempdir leaked: {report}"
         );
-        assert!(report.contains("<tempdir>/audit.jsonl"), "{report}");
-        assert!(report.contains("<tempdir>/x"), "{report}");
+        // Anchored on the preceding word so a partial redaction such as
+        // `/private<tempdir>` cannot satisfy them.
+        assert!(report.contains("at <tempdir>/audit.jsonl"), "{report}");
+        assert!(report.contains("at <tempdir>/x"), "{report}");
         assert!(report.contains("INFO serve finished"), "{report}");
         assert!(
             report.contains(&format!("{SHUTDOWN_TIMEOUT:?}")),
