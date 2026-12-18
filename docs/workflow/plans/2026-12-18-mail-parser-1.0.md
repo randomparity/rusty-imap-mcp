@@ -487,17 +487,17 @@ Grounded 1.0.6 API: `MessagePart::flags() -> PartFlags`;
   walk_attachment_parts_rejects_parser_limit,
   threading_headers_empty_on_parser_limit}`; red after Task 2 (the inputs
   parse `Ok` with dropped data); green: `cargo nextest run -p rimap-content
-  -E 'test(parser_limit)'` → 6 passed.
+  -E 'test(parser_limit) | test(parser_depth)'` → 7 passed.
 
 ### Steps
 
-1. Add the six tests to `pipeline.rs` `mod tests` with helpers
+1. Add the seven tests to `pipeline.rs` `mod tests` with helpers
    `assert_parser_limit(raw, kind)` (asserts `LimitExceeded { kind }`) and
    `nested_parts_message(leaves)` (a root multipart holding a
    `message/rfc822` part with `leaves` text parts, then a root text part).
-   Run the focused command → 6 failed.
+   Run the focused command → 7 failed.
 2. In `safe_parser.rs` add `PARSER_MAX_HEADERS = 65_536`,
-   `PARSER_MAX_PARTS = 10_000` and:
+   `PARSER_MAX_PARTS = 10_000`, `PARSER_MAX_DEPTH = 64` and:
 
 ```rust
 pub(crate) fn enforce_parser_limits(
@@ -518,18 +518,25 @@ pub(crate) fn enforce_parser_limits(
             });
         }
         if flags.contains(PartFlags::LIMIT_REACHED) {
-            warnings.push(SecurityWarning::at(
-                WarningCode::ParseMimePartCountExceeded,
-                format!("reason=parser_part_limit limit={PARSER_MAX_PARTS}"),
-                "mime",
-            ));
-            return Err(ContentError::LimitExceeded {
-                kind: "parser_part_limit",
-                limit: PARSER_MAX_PARTS,
-            });
+            return Err(structure_limit_exceeded(message, warnings));
         }
     }
     Ok(())
+}
+
+// LIMIT_REACHED marks both the part and the depth limit; the part limit
+// stops the parser at exactly PARSER_MAX_PARTS parts.
+fn structure_limit_exceeded(
+    message: &Message<'_>,
+    warnings: &mut Vec<SecurityWarning>,
+) -> ContentError {
+    let (code, kind, limit) = if message.parts().count() >= PARSER_MAX_PARTS {
+        (WarningCode::ParseMimePartCountExceeded, "parser_part_limit", PARSER_MAX_PARTS)
+    } else {
+        (WarningCode::ParseMimeDepthExceeded, "parser_depth_limit", PARSER_MAX_DEPTH)
+    };
+    warnings.push(SecurityWarning::at(code, format!("reason={kind} limit={limit}"), "mime"));
+    ContentError::LimitExceeded { kind, limit }
 }
 
 pub(crate) fn parse_within_limits(raw: &[u8]) -> Option<Message<'_>> {
@@ -545,7 +552,7 @@ pub(crate) fn parse_within_limits(raw: &[u8]) -> Option<Message<'_>> {
    `walk_attachment_parts` before reading the root part. Parse through
    `parse_within_limits` in `extract_threading_headers`,
    `extract_message_id` and `extract_subject`.
-4. Focused command → 6 passed; full `rimap-content` suite green; update the
+4. Focused command → 7 passed; full `rimap-content` suite green; update the
    `Cargo.toml` mail-parser note to say the limits fail closed.
 5. Commit `fix(content): fail closed on mail-parser limit flags`.
 
