@@ -830,6 +830,22 @@ mod tests {
         assert_parser_limit(&nested_parts_message(10_050), "parser_part_limit");
     }
 
+    /// A root multipart with a visible text part, then a chain of `depth`
+    /// plain `message/rfc822` parts. 0.11 parsed it; 1.0 stops at its
+    /// container depth of 64.
+    #[test]
+    fn parse_rejects_message_chain_over_parser_depth_limit() {
+        let mut raw = String::from(
+            "From: a@example\r\nContent-Type: multipart/mixed; boundary=\"OUT\"\r\n\r\n\
+             --OUT\r\nContent-Type: text/plain\r\n\r\nouter\r\n--OUT\r\n",
+        );
+        for _ in 0..70 {
+            raw.push_str("Content-Type: message/rfc822\r\n\r\nFrom: b@example\r\n");
+        }
+        raw.push_str("\r\ninner\r\n--OUT--\r\n");
+        assert_parser_limit(raw.as_bytes(), "parser_depth_limit");
+    }
+
     #[test]
     fn walk_attachment_parts_rejects_parser_limit() {
         let err = crate::parse::walk_attachment_parts(&nested_parts_message(10_050)).unwrap_err();
