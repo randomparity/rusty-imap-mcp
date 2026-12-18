@@ -38,6 +38,7 @@ mod dispatch;
 mod handshake;
 mod login;
 
+pub(crate) use dispatch::{contain_parser_panic, parser_panic_error};
 pub(crate) use handshake::{starttls_upgrade, tls_handshake};
 
 // `ImapEncryption` is owned by `rimap-core` and shared with `rimap-config`,
