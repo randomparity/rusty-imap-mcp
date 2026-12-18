@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Raise the minimum supported Rust version (MSRV) to 1.98.0, from 1.88.0, so the
+  pending `mail-parser` 1.0 and `parking_lot` 0.13 updates can land. The
+  development toolchain moves to 1.100.1. The CI MSRV check is now named
+  `test (MSRV)` (ADR-0034).
 - Public named-field data records in `rimap-core`, `rimap-authz`, `rimap-config`,
   `rimap-content`, `rimap-imap`, and `rimap-smtp` are now non-exhaustive.
   Where available, downstream code must use a provided constructor or `Default`
