@@ -17,8 +17,9 @@ each label alone is valid.
    `domain_to_unicode` of that result. A label that still fails becomes U+FFFD in both forms,
    idna's own error marker. Join with `.`; compute `was_punycode` and `skeleton` from the
    joined forms. Per-label unicode stops the bidi rule re-marking a valid label.
-3. `mixed_script` is true if the joined unicode form mixes scripts, or if the raw text of a
-   failed label does (`pаy<ZWJ>pal` is itself invalid). Raw text feeds only this boolean.
+3. `mixed_script` is true if the joined unicode form mixes scripts, or if a failed label does
+   once UTS 46 maps it (`domain_to_unicode(label)`; `pаy<ZWJ>pal` is itself invalid). That
+   mapped text feeds only this boolean.
 4. Unchanged: warning codes (`LookalikeMixedScript`, `LookalikeIdnPunycode`), detail format,
    locations, and the whole-host path. No new public interface.
 
