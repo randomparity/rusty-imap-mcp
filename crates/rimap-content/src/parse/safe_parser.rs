@@ -114,18 +114,20 @@ pub(crate) fn enforce_parser_limits(
 }
 
 /// Whether a Content-Type or Content-Disposition field of `part` could
-/// have used up the parser's parameter budget. Every budget unit belongs
-/// to a `;`-separated parameter, and one parameter takes at most two (an
-/// RFC 2231 language and a value), so a field split by `;` into at most
-/// `PARSER_MAX_PARAMS / 2` segments cannot reach the budget. Semicolons
-/// inside quoted values also split, which only rejects more.
+/// have used up the parser's parameter budget. The parser spends a budget
+/// unit only on a parameter value or an RFC 2231 language, at most one of
+/// each per value, and it enters a value only on an `=`. So a field with at
+/// most `PARSER_MAX_PARAMS / 2` `=` bytes cannot reach the budget, however
+/// its parameters are separated (`;`, a closing quote or a fold). `=` bytes
+/// inside values (RFC 2047 encoded words, quoted text) also count, which
+/// only rejects more.
 fn may_exceed_param_budget(part: &MessagePart<'_>) -> bool {
     part.headers().iter().any(|header| {
         let HeaderValue::ContentType(_) = header.value() else {
             return false;
         };
-        let parameters = header.raw_value().split(|&byte| byte == b';').count();
-        parameters > PARSER_MAX_PARAMS / 2
+        let equals_signs = header.raw_value().split(|&byte| byte == b'=').count() - 1;
+        equals_signs > PARSER_MAX_PARAMS / 2
     })
 }
 
