@@ -76,15 +76,21 @@ Decisions:
    reading a header block and sets `PartFlags::HEADER_LIMIT`; past
    `max_parts` (10,000, counted across nested messages) or `max_depth` (64
    containers, multiparts and messages together) it stops adding parts and
-   sets `PartFlags::LIMIT_REACHED`. Either would silently drop headers or
-   root parts that 0.11 surfaced, and a truncated header block can slip under
+   sets `PartFlags::LIMIT_REACHED`; past 1,000 parameters in one
+   Content-Type or Content-Disposition field it drops the rest (`boundary`,
+   `filename`, `charset`) with no flag. Each would silently drop headers,
+   parameters or root parts that 0.11 surfaced, and a truncated header block can slip under
    `MAX_HEADER_COUNT`. `safe_parser::enforce_parser_limits` checks every
    part's flags right after the parse and returns
-   `ContentError::LimitExceeded` (`parser_header_limit`, `parser_part_limit`
-   or `parser_depth_limit`) with a `ParseHeaderCountExceeded`,
+   `ContentError::LimitExceeded` (`parser_header_limit`,
+   `parser_param_limit`, `parser_part_limit` or `parser_depth_limit`) with a
+   `ParseHeaderCountExceeded`,
    `ParseMimePartCountExceeded` or `ParseMimeDepthExceeded` warning. The part
    limit stops the parser at exactly 10,000 parts, so `LIMIT_REACHED` with
-   fewer parts is the depth limit. `parse_message_inner` and
+   fewer parts is the depth limit. A parameter takes at most two budget
+   units (an RFC 2231 language and a value) and needs a `;`, so a field split
+   by `;` into more than 500 segments is rejected as `parser_param_limit`;
+   no other silent cap was found in the 1.0.6 field parsers. `parse_message_inner` and
    `walk_attachment_parts` call it; `extract_threading_headers`,
    `extract_message_id` and `extract_subject` parse through
    `safe_parser::parse_within_limits` and return empty. `MessageParser`
