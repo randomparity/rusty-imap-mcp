@@ -1,0 +1,12 @@
+{
+  "description": "Plain-text body URLs whose hosts carry stacked ([::1][::2]) and interior (a[::1]) bracket groups around a Cyrillic 'а' homograph of paypal.com. Every bracket group is removed from the host before classification, so both still fire lookalike_mixed_script (#969).",
+  "expect": "ok",
+  "must_contain": [
+    "review your account"
+  ],
+  "must_not_contain": [],
+  "warning_codes": [
+    "lookalike_mixed_script"
+  ],
+  "forbidden_warning_codes": []
+}

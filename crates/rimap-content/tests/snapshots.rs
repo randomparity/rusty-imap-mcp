@@ -186,6 +186,11 @@ fn snapshot_lookalike_reply_to_mismatch() {
 }
 
 #[test]
+fn snapshot_lookalike_bracket_groups() {
+    snapshot_one("lookalike-bracket-groups");
+}
+
+#[test]
 fn snapshot_calendar_invite_injection() {
     snapshot_one("calendar-invite-injection");
 }
