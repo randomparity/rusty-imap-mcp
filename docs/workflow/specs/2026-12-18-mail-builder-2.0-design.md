@@ -45,16 +45,20 @@ of all controls by `forwarded_subject`.
 
 encodify audit (1.0.3 source): `build.rs` reads only `CARGO_CFG_TARGET_ARCH`,
 `CARGO_CFG_TARGET_FEATURE` and `CARGO_CFG_ENCODIFY_SCALAR` and emits `rustc-cfg` lines for SIMD
-kernel selection; no proc-macros; `unsafe_code = "deny"` crate-wide but `#![allow]` in 28
-non-test modules — the SIMD kernels and the encode/decode paths that use them (249 non-test
-lines matching `unsafe {` or `unsafe fn`; `undocumented_unsafe_blocks` denied); no
+kernel selection; no proc-macros; `unsafe_code = "deny"` crate-wide but allowed in 28
+non-test modules — the SIMD kernels plus the buffer, display, hex, RFC 2047, QP-words and
+UTF-7 helpers, which write ASCII-only bytes into `String`s unchecked (249 non-test lines
+matching `unsafe {` or `unsafe fn`; upstream's `undocumented_unsafe_blocks` lint is not
+enforced in our build); no
 `std::fs`, `std::net`, `std::process` or env access in `src/`; deps `memchr`, `simdutf8`;
 Apache-2.0 OR MIT; same publisher (Stalwart Labs) as mail-builder and mail-parser.
 mail-builder 2.0.2 keeps `#![forbid(unsafe_code)]` and no `build.rs`; besides encodify it adds
 a `web-time` edge declared only for `wasm32-unknown-unknown`, which is already locked and not
 compiled for this workspace's targets. encodify is a new dependency, not a `base64`
 replacement here: mail-builder 1.0 had no `base64` edge. The supply-chain reviewer reviews
-this audit and the lock diff.
+this audit and the lock diff. 2.0.2 was published 2026-12-16, inside the repository's 7-day
+Dependabot cooldown; it is adopted as a reviewed exception because its diff from 2.0.1 is
+header text folding and encoding only (five safe-code files).
 
 ## Failure model
 
