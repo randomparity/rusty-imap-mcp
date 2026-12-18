@@ -23,7 +23,7 @@ dispatch drain stops being bounded on a slow `audit.path`.
    before the write (after the supervisor drain and drainer join), per the dispatcher's second
    decision. With rmcp's `input stream terminated` and `serve finished` and the existing
    `process_end audit record written`, a stall lands in one window: rmcp never saw EOF; rmcp's
-   drain; validator drain or a warned drain expiry; or the `process_end` write.
+   drain; dispatch drain, validator drain or drainer join; or the `process_end` write.
 3. Unchanged: `SHUTDOWN_TIMEOUT`, the audit fsync policy, the audit file location.
 
 ### Failure model
