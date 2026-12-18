@@ -23,14 +23,26 @@ const PARSER_PANIC_TEXT: &str = "IMAP response parser panicked";
 /// `imap-proto` 0.17 panics on some server bytes (`Outcome::parse` slicing
 /// `&s[1..]` through a multi-byte character, `rfc5464::slice_to_str`
 /// unwrapping `from_utf8`). Unwinding past `attempt` would kill the caller's
-/// task and leave its MCP request without a response (#951).
+/// task and leave its MCP request without a response (#951). Two callers wrap
+/// every future that parses server bytes: `attempt` around a command body, and
+/// `Connection::connect_inner` around the connect, so its auth record carries
+/// the real verdict rather than the cut-connect one.
+///
+/// The catch covers everything polled inside `fut`, not only the parser, so
+/// any panic there (credential resolution, rustls callbacks, op code) reports
+/// the same fixed text. It relies on unwinding: under `panic = "abort"`,
+/// which no profile in this workspace sets, nothing is caught (see the same
+/// caveat on `Connection::emit_auth`).
 ///
 /// `AssertUnwindSafe` is sound here for the same reason as
-/// `rimap_content::parse::safe_parser`: after a caught panic `attempt` never
+/// `rimap_content::parse::safe_parser`: after a caught panic the caller never
 /// reads the state the future borrowed. A connect panic leaves the session
 /// slot empty, and a body panic leaves the `SessionGuard` armed, so the
 /// half-read session is poisoned and dropped before the next command.
-async fn contain_parser_panic<T, F>(op: &'static str, fut: F) -> Result<T, Option<ImapError>>
+pub(super) async fn contain_parser_panic<T, F>(
+    op: &'static str,
+    fut: F,
+) -> Result<T, Option<ImapError>>
 where
     F: Future<Output = Result<T, ImapError>>,
 {
@@ -45,7 +57,7 @@ where
 }
 
 /// The error a contained parser panic surfaces as (`ERR_IMAP_PROTOCOL`).
-fn parser_panic_error() -> ImapError {
+pub(super) fn parser_panic_error() -> ImapError {
     ImapError::Protocol(async_imap::error::Error::Bad(PARSER_PANIC_TEXT.to_string()))
 }
 
@@ -207,12 +219,8 @@ impl Connection {
 
         let entry = match &mut *guard {
             Some(entry) => entry,
-            slot => {
-                let connected = contain_parser_panic(op_name, self.connect_inner())
-                    .await
-                    .map_err(|err| err.unwrap_or_else(parser_panic_error))?;
-                slot.insert(connected)
-            }
+            // `connect_inner` contains its own parser panics.
+            slot => slot.insert(self.connect_inner().await?),
         };
         let mut panicked = false;
         let outcome = crate::time::with_timeout(op_name, dur, async {
