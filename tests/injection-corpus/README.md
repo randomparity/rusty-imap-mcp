@@ -78,6 +78,7 @@ not cleanup.
 | `html-script-payload` | Inline `<script>` exfiltration payload → dropped, `html_script_stripped`. |
 | `html-text-href-mismatch` | Anchor visible text vs `href` domain mismatch → `html_link_text_href_mismatch`. |
 | `html-text-href-mismatch-bracket-host` | Spoofed domain glued to a `[...]` group or after `&nbsp;` in anchor text → `html_link_text_href_mismatch`. |
+| `html-text-href-mismatch-multi-url` | Anchor text names the href domain first and the spoofed domain second → `html_link_text_href_mismatch`. |
 | `html-tokenizer-divergence` | Dual-engine (scraper/ammonia) probe; mixed-case `<SCRIPT>` stripped, no payload survives. |
 | `html-white-on-white` | White-on-white hidden `<div>` → excluded, `html_hidden_content_detected`. |
 | `multipart-alternative-html-homograph` | HTML alternative with homograph anchor + `<script>` → surfaced, sanitized, mixed-script fires. |

@@ -1,0 +1,7 @@
+From: sender@example.com
+To: victim@example.com
+Subject: Account check
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>Please confirm your account.</p><p><a href="https://attacker.example/phish">https://attacker.example https://paypal.com</a></p></body></html>
