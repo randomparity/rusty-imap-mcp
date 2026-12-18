@@ -60,7 +60,9 @@ pub enum ImapError {
         /// Short tag identifying the operation, connect, or probe that panicked.
         op: &'static str,
         /// True when the op mutates server state, so the server may already
-        /// have applied it before the reply that panicked the parser.
+        /// have applied it before the reply that panicked the parser. An upper
+        /// bound: a multi-step op that panics on a reply before its mutating
+        /// command was sent still reports true.
         outcome_unknown: bool,
     },
     /// The post-login `CAPABILITY` probe returned nothing this client can read

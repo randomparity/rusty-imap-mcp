@@ -102,8 +102,9 @@ fn write_fingerprint_section<W: Write>(
             )?;
         }
         (Err(_), _) => {
-            // Connect / Timeout / TlsHandshake-non-mismatch / Protocol: nothing
-            // to print. The capabilities-section already shows the error.
+            // Connect / Timeout / TlsHandshake-non-mismatch / Protocol /
+            // ParserPanic: nothing to print. The capabilities-section already
+            // shows the error.
         }
     }
     Ok(())
