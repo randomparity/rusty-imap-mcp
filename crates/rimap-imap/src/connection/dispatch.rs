@@ -24,9 +24,10 @@ const PARSER_PANIC_TEXT: &str = "IMAP response parser panicked";
 /// `&s[1..]` through a multi-byte character, `rfc5464::slice_to_str`
 /// unwrapping `from_utf8`). Unwinding past `attempt` would kill the caller's
 /// task and leave its MCP request without a response (#951). Two callers wrap
-/// every future that parses server bytes: `attempt` around a command body, and
-/// `Connection::connect_inner` around the connect, so its auth record carries
-/// the real verdict rather than the cut-connect one.
+/// every `Connection` future that parses server bytes: `attempt` around a
+/// command body, and `Connection::connect_inner` around the connect, so its
+/// auth record carries the real verdict rather than the cut-connect one. The
+/// `preflight` probe is not covered.
 ///
 /// The catch covers everything polled inside `fut`, not only the parser, so
 /// any panic there (credential resolution, rustls callbacks, op code) reports
@@ -35,10 +36,14 @@ const PARSER_PANIC_TEXT: &str = "IMAP response parser panicked";
 /// caveat on `Connection::emit_auth`).
 ///
 /// `AssertUnwindSafe` is sound here for the same reason as
-/// `rimap_content::parse::safe_parser`: after a caught panic the caller never
-/// reads the state the future borrowed. A connect panic leaves the session
-/// slot empty, and a body panic leaves the `SessionGuard` armed, so the
-/// half-read session is poisoned and dropped before the next command.
+/// `rimap_content::parse::safe_parser`: no state the future borrowed can be
+/// left torn. A body panic leaves the `SessionGuard` armed, so the half-read
+/// session is poisoned and dropped before the next command. A connect panic
+/// leaves the session slot empty; `connect_inner` does read the borrowed
+/// `ConnectProgress` and TLS bundle afterwards, which is sound only because
+/// their mutable state is write-once `OnceLock` cells and the rest is
+/// immutable config. A future `Mutex` or `RefCell` field there would need
+/// this argument revisited.
 pub(super) async fn contain_parser_panic<T, F>(
     op: &'static str,
     fut: F,
