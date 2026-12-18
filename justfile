@@ -5,7 +5,7 @@
 
 set shell := ["bash", "-uc"]
 set positional-arguments
-MSRV := "1.88.0"
+MSRV := "1.98.0"
 
 # cargo-nextest version floor, stated once and enforced by `setup` below.
 # 0.9.95 is the first release supporting the leak-timeout table form
@@ -169,7 +169,7 @@ setup:
     cargo msrv --version >/dev/null 2>&1 || cargo install --locked cargo-msrv
     # Pinned to the version the CI `semver-checks` job installs, so a local
     # `just ci` and the gate agree on which lints are in force.
-    cargo semver-checks --version >/dev/null 2>&1 || cargo install --locked cargo-semver-checks --version 0.48.0
+    cargo semver-checks --version >/dev/null 2>&1 || cargo install --locked cargo-semver-checks --version 0.52.0
     # Optional, warn only.
     cargo mutants --version >/dev/null 2>&1 || echo "warn: cargo-mutants not installed (optional)"
     # Install pre-commit hooks.
@@ -279,7 +279,7 @@ test-fast *args:
         -E "not (${containers} | binary(proptest_html_lookalike))" "$@"
 
 # Verify the MSRV toolchain still builds and tests the workspace. --profile
-# ci matches CI's "test (MSRV 1.88.0)" job (#625).
+# ci matches CI's "test (MSRV)" job (#625).
 test-msrv:
     cargo +{{MSRV}} check --workspace --all-targets --all-features --locked
     cargo +{{MSRV}} nextest run --workspace --locked --no-tests=pass --profile ci

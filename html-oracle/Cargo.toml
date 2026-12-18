@@ -2,7 +2,7 @@
 name = "rusty-imap-mcp-html-oracle"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.94.0"
+rust-version = "1.100.1"
 publish = false
 license = "MIT OR Apache-2.0"
 description = "Differential HTML→text sanitizer oracle for rusty-imap-mcp."
