@@ -34,8 +34,7 @@ each label alone is valid.
 - Accepted: an IDNA-invalid href never reaches the audit end to end, because ammonia drops an
   href `url::Url::parse` rejects (ammonia 4.2.6, url 2.5.9, probed); the href arm is
   unit-tested through `audit` only.
-- Covered elsewhere: raw controls `domain_to_ascii` accepts (e.g. NUL) on the whole-host path;
-  follow-up candidate, outside this change.
+- Covered elsewhere: none.
 
 ## Success
 
@@ -55,5 +54,6 @@ each label alone is valid.
 - End-to-end. Mode: focused-test. Corpus fixture
   `tests/injection-corpus/lookalike-idna-invalid-label` (plain-text body URL) requires
   `lookalike_mixed_script`; red on `main`: code missing; green: `just test-injection`.
-  Registered in `crates/rimap-content/tests/snapshots.rs` with its `.snap`.
+  Registered in `crates/rimap-content/tests/snapshots.rs` with its `.snap`, listed in the
+  corpus README.
 - `None` contract. Mode: focused-test. Existing `classify_invalid_domain_returns_none`.
