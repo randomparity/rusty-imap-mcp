@@ -1,5 +1,7 @@
 //! A panic inside the IMAP response parser is contained by the connection's
-//! dispatch and surfaces as `ImapError::Protocol` (issue #951).
+//! dispatch and surfaces as `ImapError::ParserPanic` (issues #951, #986). A
+//! mutating op reports its outcome as unknown, since the server may already
+//! have applied it.
 //!
 //! `imap-proto` 0.17 can panic on server bytes: `Outcome::parse` slices off
 //! the first byte of the text after a response code (`&s[1..]`), which is not
@@ -8,7 +10,7 @@
 //! containment the panic unwinds the caller's task, so an MCP request never
 //! gets a response. Each scenario asserts the returned error inside a timeout,
 //! and covers both call paths: the connect (greeting, LOGIN reply) and a
-//! command body.
+//! command body, read-only (LIST) and mutating (CREATE).
 //!
 //! The `--dry-run` preflight probe gets the same containment (issue #985):
 //! its greeting and pre-auth `CAPABILITY` reads, over implicit TLS and over
@@ -34,9 +36,6 @@ use tokio::net::TcpListener;
 /// Upper bound on each call: a contained panic returns immediately.
 const DEADLINE: Duration = Duration::from_secs(5);
 
-/// The message a contained parser panic carries. Fixed text: no server bytes.
-const PANIC_TEXT: &str = "IMAP response parser panicked";
-
 /// Run `list_folders` against `steps` and return its error. A panic that
 /// escapes the dispatch fails the spawned task, and so this test.
 async fn list_error(steps: Vec<Step>) -> (ImapError, FakeImapServer) {
@@ -53,11 +52,29 @@ async fn list_error(steps: Vec<Step>) -> (ImapError, FakeImapServer) {
     }
 }
 
-/// The error is exactly the fixed text: no panic payload, no server bytes.
-fn assert_contained(err: &ImapError) {
+/// The error is the dedicated variant with fixed text: no panic payload, no
+/// server bytes. A mutating op says its outcome is unknown; any other op's
+/// message is exactly the plain text.
+fn assert_contained(err: &ImapError, expected_op: &str, expected_unknown: bool) {
     match err {
-        ImapError::Protocol(async_imap::error::Error::Bad(text)) => assert_eq!(text, PANIC_TEXT),
-        other => panic!("expected ImapError::Protocol(Bad(..)), got {other:?}"),
+        ImapError::ParserPanic {
+            op,
+            outcome_unknown,
+        } => {
+            assert_eq!(*op, expected_op);
+            assert_eq!(*outcome_unknown, expected_unknown);
+        }
+        other => panic!("expected ImapError::ParserPanic, got {other:?}"),
+    }
+    let text = err.to_string();
+    let plain = format!("IMAP response parser panicked during {expected_op}");
+    if expected_unknown {
+        assert!(
+            text.starts_with(&plain) && text.contains("outcome is unknown"),
+            "{text}"
+        );
+    } else {
+        assert_eq!(text, plain);
     }
 }
 
@@ -95,7 +112,7 @@ fn login_count(server: &FakeImapServer) -> usize {
 #[tokio::test]
 async fn greeting_alert_with_non_ascii_text_is_contained() {
     let (err, server) = list_error(vec![Step::Send(b"* OK [ALERT]\xc3\xa9\r\n".to_vec())]).await;
-    assert_contained(&err);
+    assert_contained(&err, "connect", false);
     assert_eq!(login_count(&server), 0, "no LOGIN after a failed greeting");
 }
 
@@ -129,7 +146,7 @@ async fn login_reply_panic_is_contained_and_audited_as_protocol() {
     let err = joined
         .expect("a parser panic must not escape list_folders")
         .expect_err("a panicking LOGIN reply fails the connect");
-    assert_contained(&err);
+    assert_contained(&err, "connect", false);
 
     let events = sink.events.lock().expect("recording sink mutex").clone();
     assert_eq!(events.len(), 1, "one auth record per connect: {events:?}");
@@ -148,7 +165,7 @@ async fn tagged_read_write_with_invalid_byte_is_contained() {
         Step::Send(b"A0004 OK [READ-WRITE]\xff\r\n".to_vec()),
     ]);
     let (err, server) = list_error(steps).await;
-    assert_contained(&err);
+    assert_contained(&err, "list", false);
     assert_eq!(login_count(&server), 1);
 }
 
@@ -164,7 +181,29 @@ async fn unsolicited_metadata_with_invalid_mailbox_is_contained() {
         },
     ]);
     let (err, _server) = list_error(steps).await;
-    assert_contained(&err);
+    assert_contained(&err, "list", false);
+}
+
+/// Mutating command path: the tagged completion of CREATE panics the parser.
+/// The server may already have created the folder, so the error must say the
+/// outcome is unknown rather than read as a plain failure.
+#[tokio::test]
+async fn create_folder_tagged_reply_panic_reports_outcome_unknown() {
+    let mut steps = login_preamble("IMAP4rev1 UIDPLUS");
+    steps.extend([
+        Step::Expect { verb: "CREATE" },
+        Step::Send(b"A0004 OK [ALERT]\xc3\xa9\r\n".to_vec()),
+    ]);
+    let server = FakeImapServer::start(steps).await;
+    let conn = server.connection("user@example.com");
+    let call = tokio::spawn(async move { conn.create_folder("Archive").await });
+    let joined = tokio::time::timeout(DEADLINE, call)
+        .await
+        .expect("create_folder must return within the deadline");
+    let err = joined
+        .expect("a parser panic must not escape create_folder")
+        .expect_err("a panicking CREATE reply fails the call");
+    assert_contained(&err, "create_folder", true);
 }
 
 /// After a contained panic in a command body the session is poisoned, so the
@@ -189,12 +228,12 @@ async fn contained_panic_poisons_the_session() {
     let first = tokio::time::timeout(DEADLINE, conn.list_folders("*"))
         .await
         .expect("first call returns");
-    assert_contained(&first.expect_err("first call fails"));
+    assert_contained(&first.expect_err("first call fails"), "list", false);
 
     let second = tokio::time::timeout(DEADLINE, conn.list_folders("*"))
         .await
         .expect("second call returns");
-    assert_contained(&second.expect_err("second call fails"));
+    assert_contained(&second.expect_err("second call fails"), "list", false);
     assert_eq!(
         login_count(&server),
         2,
@@ -243,7 +282,7 @@ async fn preflight_greeting_panic_is_contained() {
     let server =
         FakeImapServer::start(vec![Step::Send(b"* OK [ALERT]\xc3\xa9\r\n".to_vec())]).await;
     let config = probe_config(server.port(), ImapEncryption::Tls, Some(server.pin()));
-    assert_contained(&probe_error(config).await);
+    assert_contained(&probe_error(config).await, "preflight", false);
 }
 
 /// Preflight (#985): the tagged completion of the pre-auth `CAPABILITY`
@@ -258,7 +297,7 @@ async fn preflight_capability_reply_panic_is_contained() {
     ])
     .await;
     let config = probe_config(server.port(), ImapEncryption::Tls, Some(server.pin()));
-    assert_contained(&probe_error(config).await);
+    assert_contained(&probe_error(config).await, "preflight", false);
 }
 
 /// Preflight (#985): over STARTTLS the greeting is read in plaintext, before
@@ -280,6 +319,6 @@ async fn preflight_starttls_plaintext_greeting_panic_is_contained() {
         while stream.read(&mut sink).await.is_ok_and(|n| n > 0) {}
     });
     let config = probe_config(port, ImapEncryption::Starttls, None);
-    assert_contained(&probe_error(config).await);
+    assert_contained(&probe_error(config).await, "preflight", false);
     server.abort();
 }

@@ -15,9 +15,7 @@ use tokio::time::timeout;
 
 use crate::ConnectionConfig;
 use crate::ImapEncryption;
-use crate::connection::{
-    contain_parser_panic, parser_panic_error, starttls_upgrade, tls_handshake,
-};
+use crate::connection::{Idempotency, contain_parser_panic, starttls_upgrade, tls_handshake};
 use crate::error::ImapError;
 use crate::tls::build_tls_config;
 
@@ -73,17 +71,22 @@ impl PreflightInfo {
 /// Run a TCP+TLS+greeting+CAPABILITY probe against `cfg`.
 ///
 /// A panic raised while the probe parses server bytes (`imap-proto` 0.17
-/// panics on some greetings and replies) is contained and returned as the
-/// fixed-text protocol error the connection dispatch uses, so one hostile
-/// server cannot abort a multi-account `--dry-run` (#985).
+/// panics on some greetings and replies) is contained and returned as
+/// [`ImapError::ParserPanic`], as on the connection dispatch, so one hostile
+/// server cannot abort a multi-account `--dry-run` (#985). The probe changes
+/// no server state, so the error never reports an unknown outcome.
 ///
 /// # Errors
 /// Mirrors `ImapError` variants: `Connect`, `TlsHandshake`, `Timeout`,
-/// `Protocol`. Never returns `Auth` variants — no credentials are used.
+/// `Protocol`, `ParserPanic`. Never returns `Auth` variants — no credentials
+/// are used.
 pub async fn probe_preflight(cfg: &ConnectionConfig) -> Result<PreflightInfo, ImapError> {
-    contain_parser_panic("preflight", probe_preflight_inner(cfg))
-        .await
-        .map_err(|err| err.unwrap_or_else(parser_panic_error))
+    contain_parser_panic(
+        "preflight",
+        Idempotency::ReadOnly,
+        probe_preflight_inner(cfg),
+    )
+    .await
 }
 
 /// The probe body. Every server byte it parses — the plaintext STARTTLS
