@@ -58,7 +58,7 @@ where
         Ok(result) => result.map_err(Some),
         Err(_payload) => {
             // The payload is ignored: its message can quote server text.
-            tracing::error!(op, "IMAP response parser panicked; dropping the connection");
+            tracing::error!(op, "IMAP response parser panicked; dropping the session");
             Err(None)
         }
     }
