@@ -153,8 +153,11 @@ rand = "0.10"
 # only for wasm32-unknown-unknown (not built for our targets). encodify
 # (Stalwart Labs, Apache-2.0 OR MIT, rust-version 1.89): build.rs only reads
 # CARGO_CFG_* to select SIMD kernels; no proc-macros; no fs/net/process/env
-# use; unsafe denied crate-wide but allowed in its SIMD encode/decode modules
-# (undocumented unsafe blocks denied); deps memchr and simdutf8. Outbound byte
+# use; deps memchr and simdutf8. unsafe is allowed in its SIMD kernels and in
+# the buffer, display, hex, and encoder helpers, which write ASCII-only bytes
+# into Strings unchecked; audit every encodify bump by hand. 2.0.2 adopted two
+# days after release, inside the 7-day Dependabot cooldown: its diff from
+# 2.0.1 is header text folding and encoding only (5 files, no unsafe). Outbound byte
 # snapshots pin multipart framing, folding, encoded words, and RFC 2231
 # parameters for the six compose cases in message_builder.rs.
 mail-builder = "2.0"
