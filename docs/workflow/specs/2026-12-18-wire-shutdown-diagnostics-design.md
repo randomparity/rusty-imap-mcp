@@ -17,7 +17,7 @@ dispatch drain stops being bounded on a slow `audit.path`.
 
 1. `harness.rs`: pure `shutdown_timeout_report(waited, stderr, tempdir) -> String` naming
    `SHUTDOWN_TIMEOUT`, the elapsed wait and the captured stderr, with each occurrence of the
-   tempdir path (canonical, then raw) replaced by `<tempdir>`. On timeout `shutdown_and_wait`
+   tempdir path (raw and canonical, longest first) replaced by `<tempdir>`. On timeout `shutdown_and_wait`
    reads the stderr log before the child is reaped and panics with that report.
 2. `main.rs` `emit_process_end`: one `tracing::info!` line, `writing process_end audit record`,
    before the write (after the supervisor drain and drainer join), per the dispatcher's second
@@ -46,9 +46,10 @@ dispatch drain stops being bounded on a slow `audit.path`.
 
 ## Validation
 
-- Report content and redaction. Mode: focused-test. `harness.rs` unit test
-  `shutdown_timeout_report_redacts_the_tempdir`; red: helper absent (compile error); green:
-  `cargo nextest run -p rimap-server --test e2e_wire_destructive -E 'test(shutdown_timeout_report)'`.
+- Report content, redaction and log read. Mode: focused-test. `harness.rs` unit tests
+  `shutdown_timeout_report_*`, `redact_tempdir_*`, `read_stderr_for_report_*`; red: helper
+  absent (compile error); green: same binary, `-E 'test(shutdown_timeout_report) |
+  test(redact_tempdir) | test(read_stderr_for_report)'`.
 - Line order. Mode: focused-test. `wire_e2e_destructive_delete_then_expunge` spawns with
   `RIMAP_LOG=info` and asserts the order in the returned tempdir's stderr log; red: line absent;
   green: `RIMAP_REQUIRE_DOCKER=1 cargo nextest run -p rimap-server --test e2e_wire_destructive
