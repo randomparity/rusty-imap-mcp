@@ -52,9 +52,22 @@ pub(crate) struct ParserPanic;
 /// our code, so logical-invariant violations the parser may have left
 /// behind cannot leak across the boundary.
 pub(crate) fn safe_parse(raw: &[u8]) -> Result<Option<Message<'_>>, ParserPanic> {
-    let outcome = catch_unwind(AssertUnwindSafe(|| MessageParser::default().parse(raw)));
-    if let Ok(parsed) = outcome {
-        Ok(parsed)
+    guard_parser_panic(raw, || MessageParser::default().parse(raw))
+}
+
+/// Run `work` over a message parsed from `raw` inside `catch_unwind`, with
+/// the same logging and `ParserPanic` result as [`safe_parse`].
+///
+/// mail-parser 1.0 decodes bodies lazily: `text()` and `decoded()` run the
+/// charset and transfer decoders when called, after `parse` has returned.
+/// Callers that read bodies therefore run that work through this guard.
+pub(crate) fn guard_parser_panic<T>(
+    raw: &[u8],
+    work: impl FnOnce() -> T,
+) -> Result<T, ParserPanic> {
+    let outcome = catch_unwind(AssertUnwindSafe(work));
+    if let Ok(value) = outcome {
+        Ok(value)
     } else {
         // Deliberately ignore the panic payload — we never want to
         // format attacker-controlled debug strings into logs.
@@ -72,6 +85,11 @@ pub(crate) fn safe_parse(raw: &[u8]) -> Result<Option<Message<'_>>, ParserPanic>
 /// such a message would drop sender, subject, attachments, filenames or
 /// later body parts without a trace, so every caller that reads it fails
 /// closed here.
+///
+/// `PartFlags::NESTING_LIMIT` is not checked: it marks a transfer-encoded
+/// `message/rfc822` nested more than three deep, which the parser keeps as
+/// an opaque part (0.11 had the same three-level cap), and rimap-content
+/// never reads inside nested messages.
 ///
 /// # Errors
 ///
@@ -230,22 +248,13 @@ mod tests {
     fn catch_unwind_error_arm_produces_parser_panic() {
         install_permissive_global_default();
         // We cannot synthesize a panic from inside mail_parser without
-        // hitting the actual upstream bug, so we exercise the error-arm
-        // logic by mirroring what safe_parse does: catch_unwind on a
-        // closure that explicitly panics, then thread the result through
-        // the same match. This proves the outer match arms produce
+        // hitting the actual upstream bug, so we drive the shared guard
+        // that safe_parse and the lazy-decoding callers use with a closure
+        // that explicitly panics. This proves the guard produces
         // ParserPanic and that log_parser_panic does not itself panic.
-        let raw = b"any-bytes";
-        let outcome: Result<Option<Message<'_>>, _> =
-            catch_unwind(AssertUnwindSafe(|| -> Option<Message<'_>> {
-                panic!("synthetic panic for test");
-            }));
-        let result: Result<Option<Message<'_>>, ParserPanic> = if let Ok(parsed) = outcome {
-            Ok(parsed)
-        } else {
-            log_parser_panic(raw);
-            Err(ParserPanic)
-        };
+        let result: Result<(), ParserPanic> = guard_parser_panic(b"any-bytes", || {
+            panic!("synthetic panic for test");
+        });
         assert!(result.is_err(), "synthetic panic must collapse to Err");
     }
 

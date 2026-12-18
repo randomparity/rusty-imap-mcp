@@ -45,16 +45,20 @@ pub fn walk_attachment_parts(raw: &[u8]) -> Result<Vec<RawPart>, ContentError> {
             reason: "failed to parse RFC 5322 message".into(),
         })?;
 
-    crate::parse::safe_parser::enforce_parser_limits(&parsed, &mut Vec::new())?;
-
-    let root = parsed.root().root_part();
-    let mut out = Vec::new();
-    if root.is_multipart() {
-        walk(&root, "", &mut out, 0);
-    } else {
-        out.push(part_to_raw(&root, "1"));
-    }
-    Ok(out)
+    // mail-parser 1.0 decodes part bodies lazily, so the walk runs inside
+    // the same panic guard as the parse.
+    crate::parse::safe_parser::guard_parser_panic(raw, || {
+        crate::parse::safe_parser::enforce_parser_limits(&parsed, &mut Vec::new())?;
+        let root = parsed.root().root_part();
+        let mut out = Vec::new();
+        if root.is_multipart() {
+            walk(&root, "", &mut out, 0);
+        } else {
+            out.push(part_to_raw(&root, "1"));
+        }
+        Ok(out)
+    })
+    .map_err(|_| ContentError::ParserPanic)?
 }
 
 fn walk(part: &MessagePart<'_>, prefix: &str, out: &mut Vec<RawPart>, depth: u32) {
