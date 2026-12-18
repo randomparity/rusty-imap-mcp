@@ -8,7 +8,7 @@
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use mail_parser::{Message, MessageParser, PartFlags};
+use mail_parser::{HeaderValue, Message, MessageParser, MessagePart, PartFlags};
 use sha2::{Digest, Sha256};
 
 use crate::error::ContentError;
@@ -26,6 +26,11 @@ const PARSER_MAX_PARTS: usize = 10_000;
 /// `mail-parser` 1.0's default container depth, counting multiparts and
 /// nested messages together.
 const PARSER_MAX_DEPTH: usize = 64;
+
+/// `mail-parser` 1.0's per-field parameter budget for Content-Type and
+/// Content-Disposition. Past it the parser drops parameters (`boundary`,
+/// `filename`, `charset`) without setting any part flag.
+const PARSER_MAX_PARAMS: usize = 1_000;
 
 /// Sentinel returned when `mail-parser` panics on the input. Distinct
 /// from `Option::None`, which means the parser cleanly rejected the
@@ -62,15 +67,17 @@ pub(crate) fn safe_parse(raw: &[u8]) -> Result<Option<Message<'_>>, ParserPanic>
 ///
 /// Past a header, part or depth limit, mail-parser 1.0 skips the excess
 /// header fields or leaves the rest of the input unparsed, flags the part
-/// (`HEADER_LIMIT`, `LIMIT_REACHED`) and still returns the message. Reading
-/// such a message would drop sender, subject, attachments or later body
-/// parts without a trace, so every caller that reads it fails closed here.
+/// (`HEADER_LIMIT`, `LIMIT_REACHED`) and still returns the message; past
+/// its parameter budget it drops parameters with no flag at all. Reading
+/// such a message would drop sender, subject, attachments, filenames or
+/// later body parts without a trace, so every caller that reads it fails
+/// closed here.
 ///
 /// # Errors
 ///
 /// [`ContentError::LimitExceeded`] with kind `parser_header_limit`,
-/// `parser_part_limit` or `parser_depth_limit`, after pushing the matching
-/// warning to `warnings`.
+/// `parser_param_limit`, `parser_part_limit` or `parser_depth_limit`,
+/// after pushing the matching warning to `warnings`.
 pub(crate) fn enforce_parser_limits(
     message: &Message<'_>,
     warnings: &mut Vec<SecurityWarning>,
@@ -88,11 +95,38 @@ pub(crate) fn enforce_parser_limits(
                 limit: PARSER_MAX_HEADERS,
             });
         }
+        if may_exceed_param_budget(&part) {
+            warnings.push(SecurityWarning::at(
+                WarningCode::ParseHeaderCountExceeded,
+                format!("reason=parser_param_limit limit={PARSER_MAX_PARAMS}"),
+                "headers",
+            ));
+            return Err(ContentError::LimitExceeded {
+                kind: "parser_param_limit",
+                limit: PARSER_MAX_PARAMS,
+            });
+        }
         if flags.contains(PartFlags::LIMIT_REACHED) {
             return Err(structure_limit_exceeded(message, warnings));
         }
     }
     Ok(())
+}
+
+/// Whether a Content-Type or Content-Disposition field of `part` could
+/// have used up the parser's parameter budget. Every budget unit belongs
+/// to a `;`-separated parameter, and one parameter takes at most two (an
+/// RFC 2231 language and a value), so a field split by `;` into at most
+/// `PARSER_MAX_PARAMS / 2` segments cannot reach the budget. Semicolons
+/// inside quoted values also split, which only rejects more.
+fn may_exceed_param_budget(part: &MessagePart<'_>) -> bool {
+    part.headers().iter().any(|header| {
+        let HeaderValue::ContentType(_) = header.value() else {
+            return false;
+        };
+        let parameters = header.raw_value().split(|&byte| byte == b';').count();
+        parameters > PARSER_MAX_PARAMS / 2
+    })
 }
 
 /// `LIMIT_REACHED` marks both the part limit and the depth limit. The part

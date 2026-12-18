@@ -179,9 +179,10 @@ mail-builder = "2.0"
 # RFC 2231 semantics changed: rimap-content keeps 0.11 output for the corpus
 # (snapshots, injection corpus, a 784-input 0.11-vs-1.0 differential run,
 # html-oracle nightly corpus) except headerless input, now Malformed.
-# The parser's own header/part/depth limits skip input instead of failing;
-# rimap-content rejects a message whose parts carry HEADER_LIMIT or
-# LIMIT_REACHED (safe_parser::enforce_parser_limits).
+# The parser's own header/part/depth/parameter limits skip input instead
+# of failing; rimap-content rejects a message whose parts carry
+# HEADER_LIMIT or LIMIT_REACHED or a Content-Type/Disposition field that
+# could exhaust the 1,000-parameter budget (safe_parser::enforce_parser_limits).
 # 1.0.6 adopted three days after release, inside the 7-day Dependabot
 # cooldown: 1.0.5 and 1.0.6 fix untrusted-input handling (header and address
 # count bounds, boundary-parameter truncation, control characters in

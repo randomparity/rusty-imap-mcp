@@ -846,6 +846,49 @@ mod tests {
         assert_parser_limit(raw.as_bytes(), "parser_depth_limit");
     }
 
+    /// `Content-Disposition` with `n` padding parameters before `filename`.
+    fn padded_disposition_message(n: usize) -> Vec<u8> {
+        use std::fmt::Write as _;
+        let mut disposition = String::from("attachment");
+        for i in 0..n {
+            write!(disposition, "; a{i}=x").unwrap();
+        }
+        format!(
+            "From: a@example\r\nContent-Type: multipart/mixed; boundary=\"B\"\r\n\r\n\
+             --B\r\nContent-Type: text/plain\r\n\r\nhello\r\n\
+             --B\r\nContent-Type: application/pdf\r\n\
+             Content-Disposition: {disposition}; filename=\"invoice.pdf.exe\"\r\n\r\n\
+             %PDF\r\n--B--\r\n"
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn parse_rejects_disposition_over_parser_param_limit() {
+        assert_parser_limit(&padded_disposition_message(1_001), "parser_param_limit");
+    }
+
+    #[test]
+    fn parse_rejects_boundary_after_parser_param_limit() {
+        use std::fmt::Write as _;
+        let mut content_type = String::from("multipart/mixed");
+        for i in 0..1_001 {
+            write!(content_type, "; a{i}=x").unwrap();
+        }
+        let raw = format!(
+            "From: a@example\r\nContent-Type: {content_type}; boundary=\"B\"\r\n\r\n\
+             --B\r\nContent-Type: text/plain\r\n\r\nhello\r\n--B--\r\n"
+        );
+        assert_parser_limit(raw.as_bytes(), "parser_param_limit");
+    }
+
+    #[test]
+    fn parse_keeps_filename_below_parser_param_limit() {
+        let content = parse_message(&padded_disposition_message(400)).unwrap();
+        let attachment = &content.meta.attachments[0];
+        assert_eq!(attachment.filename.as_deref(), Some("invoice.pdf.exe"));
+    }
+
     #[test]
     fn walk_attachment_parts_rejects_parser_limit() {
         let err = crate::parse::walk_attachment_parts(&nested_parts_message(10_050)).unwrap_err();
