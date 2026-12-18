@@ -123,7 +123,9 @@ async fn wire_e2e_destructive_delete_then_expunge() {
     );
     std::fs::write(&config_path, config).expect("write config");
 
-    let envs = [(PASSWORD_ENV_VAR, DOVECOT_PASSWORD)];
+    // `RIMAP_LOG=info` pins the level the shutdown-line assertion below reads,
+    // so an inherited `RUST_LOG` filter cannot silence those lines.
+    let envs = [(PASSWORD_ENV_VAR, DOVECOT_PASSWORD), ("RIMAP_LOG", "info")];
     let mut harness = Harness::spawn_with_config(&config_path, tempdir, &envs).await;
 
     let init = harness.initialize_handshake().await;
@@ -155,6 +157,27 @@ async fn wire_e2e_destructive_delete_then_expunge() {
     canary::assert_absent(DOVECOT_PASSWORD, &[tempdir_guard.path()], &[]);
 
     assert_destructive_audit_records(&audit_path);
+    assert_process_end_write_is_bracketed(tempdir_guard.path());
+}
+
+/// #971: a shutdown stall is attributed by the server's stderr timestamps, so
+/// the line announcing the `process_end` write must precede the line
+/// confirming it. Without the first, a stall in the drains and a stall in the
+/// write's fsync are indistinguishable.
+fn assert_process_end_write_is_bracketed(tempdir: &std::path::Path) {
+    let stderr = std::fs::read_to_string(tempdir.join("rusty-imap-mcp.stderr.log"))
+        .expect("read server stderr log");
+    let position = |needle: &str| {
+        stderr
+            .find(needle)
+            .unwrap_or_else(|| panic!("server stderr lacks {needle:?}:\n{stderr}"))
+    };
+    let writing = position("writing process_end audit record");
+    let written = position("process_end audit record written");
+    assert!(
+        writing < written,
+        "the process_end write must be announced before it is confirmed:\n{stderr}",
+    );
 }
 
 /// The destructive namespace must advertise both `delete_message` and
