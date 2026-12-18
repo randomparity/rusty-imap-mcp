@@ -882,6 +882,34 @@ mod tests {
         assert_parser_limit(raw.as_bytes(), "parser_param_limit");
     }
 
+    /// `Content-Disposition` whose 1,001 padding parameters are separated by
+    /// closing quotes or folds rather than `;`.
+    fn unseparated_disposition_message(separator: &str) -> Vec<u8> {
+        use std::fmt::Write as _;
+        let mut disposition = String::from("attachment;");
+        for i in 0..1_001 {
+            write!(disposition, "{separator}a{i}=\"x\"").unwrap();
+        }
+        format!(
+            "From: a@example\r\nContent-Type: application/pdf\r\n\
+             Content-Disposition: {disposition}; filename=\"invoice.pdf.exe\"\r\n\r\n%PDF"
+        )
+        .into_bytes()
+    }
+
+    #[test]
+    fn parse_rejects_quote_separated_params_over_parser_param_limit() {
+        assert_parser_limit(&unseparated_disposition_message(""), "parser_param_limit");
+    }
+
+    #[test]
+    fn parse_rejects_fold_separated_params_over_parser_param_limit() {
+        assert_parser_limit(
+            &unseparated_disposition_message("\r\n "),
+            "parser_param_limit",
+        );
+    }
+
     #[test]
     fn parse_keeps_filename_below_parser_param_limit() {
         let content = parse_message(&padded_disposition_message(400)).unwrap();
