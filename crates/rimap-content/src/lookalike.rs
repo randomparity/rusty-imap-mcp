@@ -99,9 +99,10 @@ fn classify_domain(raw: &str) -> Option<DomainClassification> {
 }
 
 /// Convert each label of `domain` on its own, returning the joined ASCII
-/// and Unicode forms and whether a label IDNA rejects mixes scripts once
-/// UTS 46 maps it (idna marks the offending code points with U+FFFD, which
-/// is script-neutral). Converting the Unicode form per label keeps a
+/// and Unicode forms and whether a label IDNA rejects mixes scripts as
+/// written or once UTS 46 maps it. Both readings are needed: mapping turns
+/// math-bold letters into Latin, but a failed punycode decode maps the
+/// whole label to the script-neutral U+FFFD. Converting the Unicode form per label keeps a
 /// whole-domain rule (the bidi rule) from re-marking a valid label.
 fn convert_each_label(domain: &str) -> (String, String, bool) {
     let mut ascii = Vec::new();
@@ -114,7 +115,8 @@ fn convert_each_label(domain: &str) -> (String, String, bool) {
             unicode.push(unicode_label);
         } else {
             let (mapped_label, _result) = idna::domain_to_unicode(label);
-            invalid_label_mixes_scripts |= label_mixes_scripts(&mapped_label);
+            invalid_label_mixes_scripts |=
+                label_mixes_scripts(label) || label_mixes_scripts(&mapped_label);
             ascii.push(INVALID_LABEL.to_owned());
             unicode.push(INVALID_LABEL.to_owned());
         }
@@ -442,7 +444,7 @@ mod tests {
     }
 
     #[test]
-    fn classify_invalid_label_checks_its_own_raw_scripts() {
+    fn classify_invalid_label_checks_zero_width_joiner_label_scripts() {
         // A zero-width joiner makes the lookalike label itself invalid.
         let c = classify_domain("p\u{0430}y\u{200D}pal.com").unwrap();
         assert!(c.mixed_script);
@@ -458,6 +460,13 @@ mod tests {
                 .unwrap();
         assert!(c.mixed_script);
         assert_eq!(c.unicode, "\u{FFFD}.com");
+    }
+
+    #[test]
+    fn classify_invalid_label_checks_undecodable_punycode_label_scripts() {
+        let c = classify_domain("xn--p\u{0430}ypal.com").unwrap();
+        assert!(c.mixed_script);
+        assert_eq!(c.ascii, "\u{FFFD}.com");
     }
 
     #[test]
