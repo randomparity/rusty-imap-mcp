@@ -6,15 +6,16 @@ Goal: build the workspace and `html-oracle` against `mail-parser` 1.0.6 with
 Architecture: `rimap-content/src/parse/` stays the only production owner of
 `mail_parser` types. Each 0.11 accessor is replaced by its 1.0 view
 equivalent, with a parity shim wherever 1.0 changed an observable result
-(spec table and decisions 1–3). Test-only call sites in `rimap-server` and the
+(spec table and decisions 1–2). Task 3 makes the parser's own limits fail
+closed (decision 3). Test-only call sites in `rimap-server` and the
 oracle's corpus loader follow the same API.
 
 Tech stack: Rust 2024, `cargo nextest`, `insta`, `just`.
 
 Spec: `docs/workflow/specs/2026-12-18-mail-parser-1.0-design.md`.
 
-Expected implementation size: 800–900 changed lines (L) — the spike diff of
-the 13 source files plus 4 lockfiles, measured with `git diff --stat`.
+Expected implementation size: 1,000–1,150 changed lines (L) — the working
+diff of the 15 source files plus 4 lockfiles, measured with `git diff --stat`.
 
 ## Global Constraints
 
@@ -23,7 +24,8 @@ the 13 source files plus 4 lockfiles, measured with `git diff --stat`.
 - `mail-parser = "1.0"` in the root `[workspace.dependencies]` and in
   `html-oracle/Cargo.toml`; the root lock resolves 1.0.6, `hashify` 0.3.2,
   `encodify` 1.0.3 (unchanged).
-- No new dependency, feature flag, or `MessageParser` configuration.
+- No new dependency, feature flag, or `MessageParser` configuration; the
+  parser's default limits are enforced through its part flags (Task 3).
 - Repo lints: no `unwrap` outside tests, no `#[allow]`, no `matches!` in new
   code, no wildcard match arms, 100-character lines.
 - No `.snap` file changes; never `cargo insta accept`.
@@ -44,7 +46,9 @@ the 13 source files plus 4 lockfiles, measured with `git diff --stat`.
 | `.../parse/attachments.rs` | `AttachmentMeta` | attachments ∪ media-body set |
 | `.../parse/raw_parts.rs` | IMAP part walk | `MessagePart` recursion, `part_contents` |
 | `.../parse/filename.rs` | filename params | drop `MimeHeaders` import |
-| `.../parse/pipeline.rs` | `parse_message` | tests only |
+| `.../parse/pipeline.rs` | `parse_message` | calls `enforce_parser_limits`; tests |
+| `.../parse/safe_parser.rs` | panic-safe parse | `enforce_parser_limits`, `parse_within_limits` |
+| `crates/rimap-content/src/lib.rs` | `extract_message_id`, `extract_subject` | parse through `parse_within_limits`; blank subject → `None` |
 | `crates/rimap-server/src/tools/compose/message_builder.rs` | tests | 1.0 accessors |
 | `crates/rimap-server/tests/e2e/e2e_smtp{,_real}.rs` | tests | 1.0 accessors |
 | `html-oracle/src/corpus.rs` | oracle loader | `html_body()` + `part_contents` |
@@ -53,7 +57,7 @@ the 13 source files plus 4 lockfiles, measured with `git diff --stat`.
 
 ## Task 1 — Characterization tests on 0.11
 
-Pins the three behaviors the port must shim. They pass on the base (0.11.9),
+Pins the five behaviors the port must shim. They pass on the base (0.11.9),
 and each fails against the naive 1.0 port, so they guard the port.
 
 ### Verification
@@ -71,6 +75,14 @@ and each fails against the naive 1.0 port, so they guard the port.
   `pipeline.rs::tests::parse_nested_message_parts_not_counted`; red with
   `message.parts().count()`; green:
   `cargo nextest run -p rimap-content -E 'test(nested_message_parts)'` → 1 passed.
+- Contract: `extract_subject` reports no subject for a blank one.
+  `Mode: focused-test` — `lib.rs::extract_message_id_tests::extract_subject_blank_is_none`;
+  red without the filter; green: `-E 'test(extract_subject_blank)'` → 1 passed.
+- Contract: a `multipart/related` `cid:` image without a disposition is not
+  inline. `Mode: focused-test` —
+  `attachments_tests::related_cid_image_without_disposition_is_not_inline`;
+  red with `is_inline` reading `PartKind::InlineBinary`; green:
+  `-E 'test(related_cid)'` → 1 passed.
 
 ### Steps
 
@@ -119,9 +131,28 @@ and each fails against the naive 1.0 port, so they guard the port.
     }
 ```
 
-3. Run `cargo nextest run -p rimap-content -E 'test(blank_subject) |
-   test(multi_id_in_reply) | test(nested_message_parts)'` → 3 passed on 0.11.9.
-4. `just lint`, then commit `test(content): pin parse behavior before mail-parser 1.0`.
+3. In `crates/rimap-content/src/lib.rs` `mod extract_message_id_tests`, add:
+
+```rust
+    #[test]
+    fn extract_subject_blank_is_none() {
+        assert_eq!(super::extract_subject(b"From: a@example\r\nSubject:\r\n\r\nbody"), None);
+        assert_eq!(
+            super::extract_subject(b"From: a@example\r\nSubject: hi\r\n\r\nbody").as_deref(),
+            Some("hi"),
+        );
+    }
+```
+
+4. In `crates/rimap-content/src/parse/attachments.rs` `mod attachments_tests`,
+   add `related_cid_image_without_disposition_is_not_inline`: a
+   `multipart/related` message with a `text/html` part and an `image/png`
+   part carrying `Content-ID: <logo>` and no Content-Disposition; assert the
+   `image/` entry in `content.meta.attachments` has `is_inline == false`.
+5. Run `cargo nextest run -p rimap-content -E 'test(blank_subject) |
+   test(multi_id_in_reply) | test(nested_message_parts) |
+   test(extract_subject_blank) | test(related_cid)'` → 5 passed on 0.11.9.
+6. `just lint`, then commit `test(content): pin parse behavior before mail-parser 1.0`.
 
 ## Task 2 — Port to mail-parser 1.0.6
 
@@ -176,10 +207,10 @@ as_str}`; `DateTime` is `Copy`.
   `Mode: focused-test` — existing
   `attachments_tests::parse_marks_inline_image_attachment`; red with a bare
   `message.attachments()` (empty list); green: `-E 'test(inline_image)'`.
-- Contract: Task 1's three shims. `Mode: focused-test` — the Task 1 tests,
+- Contract: Task 1's five shims. `Mode: focused-test` — the Task 1 tests,
   green on 1.0.6; each red when its shim is removed.
 - Contract: `rimap-content` output unchanged. `Mode: focused-test` —
-  `cargo nextest run -p rimap-content --all-features` → 365 passed, no
+  `cargo nextest run -p rimap-content --all-features` → 367 passed, no
   `.snap.new` in `git status`.
 - Contract: outbound snapshots and compose tests. `Mode: focused-test` —
   `cargo nextest run -p rimap-server -E 'test(message_builder)'` → all pass,
@@ -359,7 +390,10 @@ pub(super) fn extract_attachments(
 
    `size_bytes` is `part.raw().len() as u64`; `part_bytes` returns
    `Cow<'m, [u8]>` (text bytes for `Text`/`Html`, `decoded()` for binaries,
-   empty for `Message`/`Multipart`); `is_inline` matches `PartKind`.
+   empty for `Message`/`Multipart`). `is_inline` is
+   `part.role() == PartRole::MediaBody`, otherwise the Content-Disposition's
+   `is_inline()`, otherwise `false` (1.0 marks a `multipart/related` child
+   without a disposition `InlineBinary`, which 0.11 did not).
 8. `raw_parts.rs`: root is `parsed.root().root_part()`; `walk(part, prefix,
    out, depth)` recurses over `part.children()` when `part.is_multipart()`,
    keeping the two cargo-mutants comments; `part_to_raw(part, id)` returns
@@ -380,7 +414,8 @@ fn part_contents<'m>(part: &MessagePart<'m>) -> Cow<'m, [u8]> {
 }
 ```
 
-9. `filename.rs`: delete `use mail_parser::MimeHeaders;`.
+9. `filename.rs`: delete `use mail_parser::MimeHeaders;`. In `lib.rs`,
+   `extract_subject` filters `subject()` with `!subject.is_empty()`.
 10. `message_builder.rs` tests: references via
     `if let Some(list) = parsed_original.references() { for r in list.iter() }`;
     `parsed_reply.in_reply_to().unwrap().first().unwrap()`; references as
@@ -420,6 +455,110 @@ fn message_body_contains(msg: &mail_parser::Message<'_>, needle: &str) -> bool {
 15. Commit `build(deps): upgrade mail-parser to 1.0`.
 
 Rollback: revert the Task 2 commit; Task 1's tests stay valid on 0.11.
+
+## Task 3 — Fail closed on mail-parser's own limits
+
+Past its header or part limits, 1.0 drops header fields or later parts and
+flags the part instead of failing (spec decision 3). This task turns those
+flags into `ContentError::LimitExceeded` for every reader.
+
+Interfaces (`rimap-content::parse::safe_parser`):
+
+```rust
+pub(crate) fn enforce_parser_limits(message: &Message<'_>,
+    warnings: &mut Vec<SecurityWarning>) -> Result<(), ContentError>;
+pub(crate) fn parse_within_limits(raw: &[u8]) -> Option<Message<'_>>;
+```
+
+Grounded 1.0.6 API: `MessagePart::flags() -> PartFlags`;
+`PartFlags::{HEADER_LIMIT, LIMIT_REACHED}` with `contains`; existing
+`WarningCode::{ParseHeaderCountExceeded, ParseMimePartCountExceeded}`,
+`SecurityWarning::at`, `ContentError::LimitExceeded { kind, limit }`.
+
+### Verification
+
+- Contract: a header block over 1 MiB, 301 headers of 6 KB, 70,000 headers in
+  one MIME part, and a nested message of 10,050 parts each fail with
+  `LimitExceeded`. `Mode: focused-test` — `pipeline.rs::tests::{
+  parse_rejects_header_block_over_parser_limit,
+  parse_rejects_large_headers_that_parser_truncates_below_header_count,
+  parse_rejects_part_header_count_over_parser_limit,
+  parse_rejects_nested_parts_over_parser_limit,
+  walk_attachment_parts_rejects_parser_limit,
+  threading_headers_empty_on_parser_limit}`; red after Task 2 (the inputs
+  parse `Ok` with dropped data); green: `cargo nextest run -p rimap-content
+  -E 'test(parser_limit)'` → 6 passed.
+
+### Steps
+
+1. Add the six tests to `pipeline.rs` `mod tests` with helpers
+   `assert_parser_limit(raw, kind)` (asserts `LimitExceeded { kind }`) and
+   `nested_parts_message(leaves)` (a root multipart holding a
+   `message/rfc822` part with `leaves` text parts, then a root text part).
+   Run the focused command → 6 failed.
+2. In `safe_parser.rs` add `PARSER_MAX_HEADERS = 65_536`,
+   `PARSER_MAX_PARTS = 10_000` and:
+
+```rust
+pub(crate) fn enforce_parser_limits(
+    message: &Message<'_>,
+    warnings: &mut Vec<SecurityWarning>,
+) -> Result<(), ContentError> {
+    for part in message.parts() {
+        let flags = part.flags();
+        if flags.contains(PartFlags::HEADER_LIMIT) {
+            warnings.push(SecurityWarning::at(
+                WarningCode::ParseHeaderCountExceeded,
+                format!("reason=parser_header_limit limit={PARSER_MAX_HEADERS}"),
+                "headers",
+            ));
+            return Err(ContentError::LimitExceeded {
+                kind: "parser_header_limit",
+                limit: PARSER_MAX_HEADERS,
+            });
+        }
+        if flags.contains(PartFlags::LIMIT_REACHED) {
+            warnings.push(SecurityWarning::at(
+                WarningCode::ParseMimePartCountExceeded,
+                format!("reason=parser_part_limit limit={PARSER_MAX_PARTS}"),
+                "mime",
+            ));
+            return Err(ContentError::LimitExceeded {
+                kind: "parser_part_limit",
+                limit: PARSER_MAX_PARTS,
+            });
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn parse_within_limits(raw: &[u8]) -> Option<Message<'_>> {
+    let message = safe_parse(raw).ok().flatten()?;
+    enforce_parser_limits(&message, &mut Vec::new()).ok()?;
+    Some(message)
+}
+```
+
+3. Call `safe_parser::enforce_parser_limits(&message, &mut warnings)?` in
+   `parse_message_inner` before `enforce_header_count`, and
+   `enforce_parser_limits(&parsed, &mut Vec::new())?` in
+   `walk_attachment_parts` before reading the root part. Parse through
+   `parse_within_limits` in `extract_threading_headers`,
+   `extract_message_id` and `extract_subject`.
+4. Focused command → 6 passed; full `rimap-content` suite green; update the
+   `Cargo.toml` mail-parser note to say the limits fail closed.
+5. Commit `fix(content): fail closed on mail-parser limit flags`.
+
+## Evidence runs (outside the repository)
+
+- Differential: build a harness binary twice (path dependency on the base
+  worktree at `a3d1ade9` and on the branch) that prints, per input,
+  `parse_message_with_headers`, `walk_attachment_parts`,
+  `extract_threading_headers`, `extract_message_id` and `extract_subject`;
+  run both over the 784-input list (corpus `d90cafe`, injection corpus,
+  fixtures, `fuzz/corpus/content_*`) and diff → only the 35 headerless seeds.
+- Oracle: run the corpus command from Task 2 step 14 on the base worktree and
+  on the branch; compare the two `report.json` files byte for byte.
 
 ## Final verification
 

@@ -21,7 +21,8 @@ parse-time allocation for messages with very many header fields or addresses
 (new `max_headers`/`max_header_size`/`max_header_values` defaults). 1.0.5 stops
 a `"` inside an unquoted parameter from truncating a `boundary`, and keeps
 control characters (bare CR, NUL) out of parsed addresses. The diff from 1.0.4
-adds no `unsafe`, no build script and no dependency.
+adds no `unsafe`, no build script and no dependency. The exception to the
+cooldown was reported to the campaign orchestrator on 2026-12-18.
 
 Port, file by file, preserving 0.11's observable result:
 
@@ -30,7 +31,7 @@ Port, file by file, preserving 0.11's observable result:
 | `Address::iter()` / `first()`, `Addr` | `AddressList::mailboxes()` / `first()`, `Mailbox` | groups flattened, same order |
 | `HeaderValue::Text` or `TextList` from `in_reply_to()` / `references()` | `Option<TextList>` | `ContentMeta`: first item / all items |
 | threading `in_reply_to` | `TextList` with `len() == 1` | 0.11 gave `Text` only for one id; a multi-id In-Reply-To stays `None` |
-| `subject()` blank → `None` | `Some("")` | filter empty to `None` |
+| `subject()` blank → `None` | `Some("")` | filter empty to `None` (`ContentMeta` and `extract_subject`) |
 | `list_id()` etc. as `&HeaderValue` | `headers().value(HeaderName::ListId)` | keeps non-address values |
 | `header.name()` (`&str`) | `header.name().as_str()` | case-insensitive match |
 | `message.parts.len()` (root message only) | `message.root().parts().count()` | `MAX_MIME_PARTS` counts the root message's parts |
@@ -39,6 +40,7 @@ Port, file by file, preserving 0.11's observable result:
 | `part.contents()` | match on `kind()`: `text()`, `decoded()`, `nested().raw()` | same bytes |
 | `part.raw_len()` | `part.raw().len()` | |
 | `message.attachments` | root parts with `is_attachment() \|\| role() == MediaBody` | see decision 1 |
+| `PartType::InlineBinary` → `is_inline` | `role() == MediaBody`, else Content-Disposition `inline` | a `multipart/related` `cid:` image without a disposition stays `false` |
 
 Also ported: the `mail_parser` call sites in `rimap-server` tests
 (`message_builder.rs`, `e2e_smtp.rs`, `e2e_smtp_real.rs`) and
@@ -58,17 +60,32 @@ Decisions:
    those warnings. The union `is_attachment() || role() == MediaBody` over the
    root message's parts, in document order, restores the 0.11 set.
 2. **Headerless input is `Malformed`.** 1.0 `parse()` returns `None` for input
-   with no header field and no blank line. 0.11 returned an empty message and
-   `parse_message` produced `Ok` with `body_text: ""`, dropping the text
-   silently. The port keeps the existing `None → ContentError::Malformed`
-   mapping (fail closed), so `fetch_message` and `download_attachment` return
-   `ERR_INVALID_INPUT` for such input. Pending the campaign orchestrator's
-   confirmation (QUESTION raised 2026-12-18); the alternative is synthesizing
-   0.11's empty `Content`.
-3. **No new limit configuration.** `MessageParser::default()` keeps 1.0's
-   built-in parse limits (64 depth, 10,000 parts, the 1.0.6 header bounds),
-   all looser than `rimap-content`'s own `MAX_*` limits, which still apply
-   after the parse.
+   with no header field and no blank line. 0.11 already returned `None` for
+   such input when it ended in a newline; when the last line was unterminated
+   it returned an empty message, and `parse_message` produced `Ok` with
+   `body_text: ""`, dropping the text silently. The port keeps the existing
+   `None → ContentError::Malformed` mapping for both (fail closed), so
+   `fetch_message` and `download_attachment` return `ERR_INVALID_INPUT`, and
+   `search` with `thread_of_uid` fails when the target message is such
+   input. `extract_threading_headers`, `extract_message_id` and
+   `extract_subject` return empty, as before. Raised with the campaign
+   orchestrator on 2026-12-18; the alternative is synthesizing 0.11's empty
+   `Content`.
+3. **Parser limits fail closed.** 1.0's built-in limits do not error: past
+   `max_headers` (65,536) or `max_header_size` (1 MiB) the parser stops
+   reading a header block and sets `PartFlags::HEADER_LIMIT`; past
+   `max_parts` (10,000, counted across nested messages) it stops adding parts
+   and sets `PartFlags::LIMIT_REACHED`. Either would silently drop headers or
+   root parts that 0.11 surfaced, and a truncated header block can slip under
+   `MAX_HEADER_COUNT`. `safe_parser::enforce_parser_limits` checks every
+   part's flags right after the parse and returns
+   `ContentError::LimitExceeded` (`parser_header_limit` or
+   `parser_part_limit`) with a `ParseHeaderCountExceeded` or
+   `ParseMimePartCountExceeded` warning. `parse_message_inner` and
+   `walk_attachment_parts` call it; `extract_threading_headers`,
+   `extract_message_id` and `extract_subject` parse through
+   `safe_parser::parse_within_limits` and return empty. `MessageParser`
+   keeps its defaults, and the `MAX_*` limits still apply after the parse.
 
 Supply chain: `hashify` 0.2.9 → 0.3.2 (Stalwart Labs, Apache-2.0 OR MIT): no
 build script, no `unsafe`, no fs/net/process/env use; it drops `indexmap` and
@@ -101,10 +118,11 @@ it. The `Cargo.toml` audit comment records this with today's date.
      (RFC 8621 body lists, strict header-name matching, RFC 2047 whitespace,
      base64/QP edge decoding, RFC 2231 joining, part end offsets). Accepted:
      they are upstream fixes, and their output still passes the sanitizers.
-     The differential run shows no instance over the 749 inputs that both versions parse.
+     The differential run shows no instance over the 749 of its 784 inputs
+     that 1.0 parses as a message.
    - Headerless input fails closed as `Malformed` (decision 2).
    - Nested-message parts do not count toward `MAX_MIME_PARTS`, as in 0.11;
-     1.0's own 10,000-part limit and `MAX_MIME_DEPTH` bound them.
+     1.0's 10,000-part limit bounds them and fails closed (decision 3).
 4. **Covered elsewhere**
    - Bypass of the HTML sanitizer: `html-oracle` nightly (HARD gate).
    - `encodify` `unsafe` audit: #952 note in `Cargo.toml`.
@@ -120,6 +138,7 @@ it. The `Cargo.toml` audit comment records this with today's date.
   `hashify` as a build-time proc-macro.
 - **Control per boundary:** `MAX_MESSAGE_BYTES` before parsing;
   `scrub_header_smuggling` before parsing; `safe_parse` catches panics;
+  `enforce_parser_limits` on the parser's limit flags (decision 3);
   `MAX_HEADER_COUNT`, `MAX_MIME_PARTS`, `MAX_MIME_DEPTH`, body byte limits
   after parsing; every string through the sanitizers.
 - **Out of scope:** a line-by-line audit of the 24k-line rewrite (accepted;
@@ -132,8 +151,8 @@ it. The `Cargo.toml` audit comment records this with today's date.
 - The existing `rimap-content` snapshots (33 in `tests/snapshots/`),
   `injection_corpus.rs`, `parser_panic_safety.rs`, the proptests and
   `epvme_integration.rs` pass with no `.snap` change.
-- The differential run (below) shows no output difference for any input that
-  1.0 parses as a message.
+- The differential run (below) shows no output difference for any of its 784
+  inputs that 1.0 parses as a message.
 - `html-oracle` over the nightly corpus (`d90cafe`, floor 517) reports 0 HARD
   and a report identical to the base.
 - `just check-fuzz-lock-parity`, `just check-compiler-probe-locks` and
@@ -153,13 +172,29 @@ it. The `Cargo.toml` audit comment records this with today's date.
 - `focused-test`: nested-message parts do not count toward `MAX_MIME_PARTS` —
   new `parse_nested_message_parts_not_counted`; red with
   `message.parts().count()`.
+- `focused-test`: parser limits fail closed (decision 3) — new
+  `parse_rejects_header_block_over_parser_limit` (1.1 MB header),
+  `parse_rejects_large_headers_that_parser_truncates_below_header_count`
+  (301 × 6 KB headers), `parse_rejects_part_header_count_over_parser_limit`
+  (70,000 headers in one part), `parse_rejects_nested_parts_over_parser_limit`
+  (10,050 nested parts), `walk_attachment_parts_rejects_parser_limit` and
+  `threading_headers_empty_on_parser_limit`; all red with
+  `enforce_parser_limits` returning `Ok(())`.
+- `focused-test`: `is_inline` parity — new
+  `related_cid_image_without_disposition_is_not_inline`; red when a part
+  without a disposition reports inline.
+- `focused-test`: `extract_subject` blank → `None` — new
+  `extract_subject_blank_is_none`; red without the filter.
 - `focused-test`: everything else — the existing suites in Success, unchanged.
-- Differential run (evidence, not a repository test): base `a3d1ade9`
+- Differential run (evidence, not a repository test; harness kept outside
+  the repository): base `a3d1ade9`
   (0.11.9) and the branch (1.0.6) each dump `parse_message_with_headers`,
   `walk_attachment_parts`, `extract_threading_headers`,
   `extract_message_id` and `extract_subject` over 784 inputs (nightly corpus
   654, injection corpus 36, fuzz seeds, fixtures). Recorded on 2026-12-18: the
   only differences are 35 headerless fuzz seeds (decision 2).
+- Oracle (evidence): `html-oracle` over corpus `d90cafe` on the base and on
+  the branch; the two `report.json` files are compared byte for byte.
 - Fuzzing (evidence): `content_mime` under AddressSanitizer on the branch,
   seeded from `fuzz/corpus/content_mime`, 300 s: 239,326 runs, no crash
   (2026-12-18, 1.100.1 with `RUSTC_BOOTSTRAP=1`; the installed nightly is older
