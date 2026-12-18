@@ -99,8 +99,9 @@ fn classify_domain(raw: &str) -> Option<DomainClassification> {
 }
 
 /// Convert each label of `domain` on its own, returning the joined ASCII
-/// and Unicode forms and whether a label IDNA rejects mixes scripts in
-/// its raw text. Converting the Unicode form per label keeps a
+/// and Unicode forms and whether a label IDNA rejects mixes scripts once
+/// UTS 46 maps it (idna marks the offending code points with U+FFFD, which
+/// is script-neutral). Converting the Unicode form per label keeps a
 /// whole-domain rule (the bidi rule) from re-marking a valid label.
 fn convert_each_label(domain: &str) -> (String, String, bool) {
     let mut ascii = Vec::new();
@@ -112,7 +113,8 @@ fn convert_each_label(domain: &str) -> (String, String, bool) {
             ascii.push(ascii_label);
             unicode.push(unicode_label);
         } else {
-            invalid_label_mixes_scripts |= label_mixes_scripts(label);
+            let (mapped_label, _result) = idna::domain_to_unicode(label);
+            invalid_label_mixes_scripts |= label_mixes_scripts(&mapped_label);
             ascii.push(INVALID_LABEL.to_owned());
             unicode.push(INVALID_LABEL.to_owned());
         }
@@ -445,6 +447,17 @@ mod tests {
         let c = classify_domain("p\u{0430}y\u{200D}pal.com").unwrap();
         assert!(c.mixed_script);
         assert_eq!(c.ascii, "\u{FFFD}.com");
+    }
+
+    #[test]
+    fn classify_invalid_label_checks_its_mapped_scripts() {
+        // Mathematical bold letters are Common script until UTS 46 maps
+        // them to Latin; the zero-width joiner makes the label invalid.
+        let c =
+            classify_domain("\u{1D429}\u{0430}\u{1D432}\u{1D429}\u{1D41A}\u{1D425}\u{200D}.com")
+                .unwrap();
+        assert!(c.mixed_script);
+        assert_eq!(c.unicode, "\u{FFFD}.com");
     }
 
     #[test]
