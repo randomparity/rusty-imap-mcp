@@ -16,6 +16,10 @@ MSRV := "1.98.0"
 # either table form with no hint that upgrading nextest is the fix (#639).
 NEXTEST_MIN := "0.9.95"
 
+# cargo-semver-checks version, matching the CI `semver-checks` job. 0.50.0 is
+# the first release that reads the rustdoc JSON v61 format of Rust 1.100.
+SEMVER_CHECKS_VERSION := "0.52.0"
+
 # Default: print available targets.
 default:
     @just --list
@@ -168,8 +172,14 @@ setup:
     fi
     cargo msrv --version >/dev/null 2>&1 || cargo install --locked cargo-msrv
     # Pinned to the version the CI `semver-checks` job installs, so a local
-    # `just ci` and the gate agree on which lints are in force.
-    cargo semver-checks --version >/dev/null 2>&1 || cargo install --locked cargo-semver-checks --version 0.52.0
+    # `just ci` and the gate agree on which lints are in force. Reinstalls on
+    # any other version: an older one cannot read the pinned toolchain's
+    # rustdoc JSON.
+    semver_checks_ver="$(cargo semver-checks --version 2>/dev/null | awk '{print $2}')"
+    if [ "$semver_checks_ver" != "{{SEMVER_CHECKS_VERSION}}" ]; then
+        echo "installing cargo-semver-checks {{SEMVER_CHECKS_VERSION}} (have: ${semver_checks_ver:-none})"
+        cargo install --locked --force cargo-semver-checks --version {{SEMVER_CHECKS_VERSION}}
+    fi
     # Optional, warn only.
     cargo mutants --version >/dev/null 2>&1 || echo "warn: cargo-mutants not installed (optional)"
     # Install pre-commit hooks.
