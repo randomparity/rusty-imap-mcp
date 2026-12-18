@@ -10,17 +10,26 @@
 //! and covers both call paths: the connect (greeting, LOGIN reply) and a
 //! command body.
 //!
+//! The `--dry-run` preflight probe gets the same containment (issue #985):
+//! its greeting and pre-auth `CAPABILITY` reads, over implicit TLS and over
+//! the plaintext STARTTLS exchange.
+//!
 //! Fake, no container runtime — runs on every PR.
 #![expect(clippy::expect_used, clippy::panic, reason = "tests")]
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rimap_core::ErrorCode;
+use rimap_core::account::AccountId;
 use rimap_core::auth_event::{AuthEvent, AuthResult};
 use rimap_core::auth_sink::{AuthEventSink, AuthSinkError};
+use rimap_core::{ErrorCode, TlsFingerprint};
 use rimap_fake_imap::fake_imap::{FakeImapServer, StaticResolver, Step, login_preamble};
 use rimap_imap::error::ImapError;
+use rimap_imap::preflight::probe_preflight;
+use rimap_imap::{ConnectionConfig, ImapEncryption};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpListener;
 
 /// Upper bound on each call: a contained panic returns immediately.
 const DEADLINE: Duration = Duration::from_secs(5);
@@ -191,4 +200,86 @@ async fn contained_panic_poisons_the_session() {
         2,
         "the poisoned session must be replaced by a fresh login"
     );
+}
+
+/// A `--dry-run` probe config for `port`: implicit TLS pinned to `pin`, or
+/// STARTTLS with no pin (the capture-only verifier).
+fn probe_config(
+    port: u16,
+    encryption: ImapEncryption,
+    pin: Option<TlsFingerprint>,
+) -> ConnectionConfig {
+    let mut config = ConnectionConfig::new(
+        AccountId::default_account(),
+        "127.0.0.1".to_string(),
+        port,
+        encryption,
+        "user@example.com".to_string(),
+        DEADLINE,
+        Duration::from_secs(1),
+        1024 * 1024,
+        1024 * 1024,
+    );
+    config.pinned_fingerprint = pin;
+    config
+}
+
+/// Run `probe_preflight` against `config` and return its error. A panic that
+/// escapes the probe fails the spawned task, and so this test.
+async fn probe_error(config: ConnectionConfig) -> ImapError {
+    let call = tokio::spawn(async move { probe_preflight(&config).await });
+    let joined = tokio::time::timeout(DEADLINE, call)
+        .await
+        .expect("probe_preflight must return within the deadline");
+    match joined.expect("a parser panic must not escape probe_preflight") {
+        Err(err) => err,
+        Ok(info) => panic!("expected a protocol error, got {info:?}"),
+    }
+}
+
+/// Preflight (#985): the implicit-TLS greeting panics the parser.
+#[tokio::test]
+async fn preflight_greeting_panic_is_contained() {
+    let server =
+        FakeImapServer::start(vec![Step::Send(b"* OK [ALERT]\xc3\xa9\r\n".to_vec())]).await;
+    let config = probe_config(server.port(), ImapEncryption::Tls, Some(server.pin()));
+    assert_contained(&probe_error(config).await);
+}
+
+/// Preflight (#985): the tagged completion of the pre-auth `CAPABILITY`
+/// panics the parser. It is the probe's first command, so its tag is `A0001`.
+#[tokio::test]
+async fn preflight_capability_reply_panic_is_contained() {
+    let server = FakeImapServer::start(vec![
+        Step::Send(b"* OK fake ready\r\n".to_vec()),
+        Step::Expect { verb: "CAPABILITY" },
+        Step::Send(b"* CAPABILITY IMAP4rev1\r\n".to_vec()),
+        Step::Send(b"A0001 OK [ALERT]\xc3\xa9\r\n".to_vec()),
+    ])
+    .await;
+    let config = probe_config(server.port(), ImapEncryption::Tls, Some(server.pin()));
+    assert_contained(&probe_error(config).await);
+}
+
+/// Preflight (#985): over STARTTLS the greeting is read in plaintext, before
+/// any TLS, so a plain listener can send the panicking bytes.
+#[tokio::test]
+async fn preflight_starttls_plaintext_greeting_panic_is_contained() {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback");
+    let port = listener.local_addr().expect("local addr").port();
+    let server = tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.expect("accept the probe");
+        stream
+            .write_all(b"* OK [ALERT]\xc3\xa9\r\n")
+            .await
+            .expect("write the greeting");
+        // Hold the socket open until the client hangs up.
+        let mut sink = [0u8; 64];
+        while stream.read(&mut sink).await.is_ok_and(|n| n > 0) {}
+    });
+    let config = probe_config(port, ImapEncryption::Starttls, None);
+    assert_contained(&probe_error(config).await);
+    server.abort();
 }

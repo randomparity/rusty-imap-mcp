@@ -23,11 +23,12 @@ const PARSER_PANIC_TEXT: &str = "IMAP response parser panicked";
 /// `imap-proto` 0.17 panics on some server bytes (`Outcome::parse` slicing
 /// `&s[1..]` through a multi-byte character, `rfc5464::slice_to_str`
 /// unwrapping `from_utf8`). Unwinding past `attempt` would kill the caller's
-/// task and leave its MCP request without a response (#951). Two callers wrap
-/// every `Connection` future that parses server bytes: `attempt` around a
-/// command body, and `Connection::connect_inner` around the connect, so its
-/// auth record carries the real verdict rather than the cut-connect one. The
-/// `preflight` probe is not covered.
+/// task and leave its MCP request without a response (#951). Three callers
+/// wrap every future that parses server bytes: `attempt` around a command
+/// body, `Connection::connect_inner` around the connect, so its auth record
+/// carries the real verdict rather than the cut-connect one, and
+/// `preflight::probe_preflight` around the whole `--dry-run` probe, so one
+/// hostile account cannot abort the report for the others (#985).
 ///
 /// The catch covers everything polled inside `fut`, not only the parser, so
 /// any panic there (credential resolution, rustls callbacks, op code) reports
@@ -43,8 +44,10 @@ const PARSER_PANIC_TEXT: &str = "IMAP response parser panicked";
 /// `ConnectProgress` and TLS bundle afterwards, which is sound only because
 /// their mutable state is write-once `OnceLock` cells and the rest is
 /// immutable config. A future `Mutex` or `RefCell` field there would need
-/// this argument revisited.
-pub(super) async fn contain_parser_panic<T, F>(
+/// this argument revisited. A preflight panic tears nothing either: the probe
+/// future owns its TLS bundle and client and borrows only the immutable
+/// `ConnectionConfig`, so the caught panic drops the socket with it.
+pub(crate) async fn contain_parser_panic<T, F>(
     op: &'static str,
     fut: F,
 ) -> Result<T, Option<ImapError>>
@@ -55,14 +58,14 @@ where
         Ok(result) => result.map_err(Some),
         Err(_payload) => {
             // The payload is ignored: its message can quote server text.
-            tracing::error!(op, "IMAP response parser panicked; dropping the session");
+            tracing::error!(op, "IMAP response parser panicked; dropping the connection");
             Err(None)
         }
     }
 }
 
 /// The error a contained parser panic surfaces as (`ERR_IMAP_PROTOCOL`).
-pub(super) fn parser_panic_error() -> ImapError {
+pub(crate) fn parser_panic_error() -> ImapError {
     ImapError::Protocol(async_imap::error::Error::Bad(PARSER_PANIC_TEXT.to_string()))
 }
 

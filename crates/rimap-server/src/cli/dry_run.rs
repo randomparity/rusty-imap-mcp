@@ -662,4 +662,82 @@ allowed_base_dir = "{base}"
             "multi-account output must contain 'Account: personal':\n{text}"
         );
     }
+
+    /// A config whose `healthy` and `hostile` accounts probe the loopback
+    /// fakes on `healthy_port` and `hostile_port` over implicit TLS, unpinned.
+    fn write_two_fake_accounts_config(
+        dir: &TempDir,
+        healthy_port: u16,
+        hostile_port: u16,
+    ) -> PathBuf {
+        let audit = dir.path().join("audit.jsonl");
+        let config_path = dir.path().join("config.toml");
+        let body = format!(
+            r#"
+[[accounts]]
+name = "healthy"
+
+[accounts.imap]
+host = "127.0.0.1"
+port = {healthy_port}
+username = "alice@healthy.test"
+
+[[accounts]]
+name = "hostile"
+
+[accounts.imap]
+host = "127.0.0.1"
+port = {hostile_port}
+username = "alice@hostile.test"
+
+[audit]
+path = "{audit}"
+allowed_base_dir = "{base}"
+"#,
+            audit = audit.display(),
+            base = dir.path().display(),
+        );
+        std::fs::write(&config_path, body).unwrap();
+        config_path
+    }
+
+    /// One account's greeting panics the IMAP parser (#985): the dry-run still
+    /// completes and prints the other account's capabilities.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn dry_run_reports_other_accounts_after_a_parser_panic() {
+        use std::time::Duration;
+
+        use rimap_fake_imap::fake_imap::{FakeImapServer, Step};
+
+        let healthy = FakeImapServer::start(vec![
+            Step::Send(b"* OK fake ready\r\n".to_vec()),
+            Step::Expect { verb: "CAPABILITY" },
+            Step::Send(b"* CAPABILITY IMAP4rev1 XHEALTHYCAP\r\n".to_vec()),
+            Step::Reply {
+                text: "OK CAPABILITY completed",
+            },
+        ])
+        .await;
+        let hostile =
+            FakeImapServer::start(vec![Step::Send(b"* OK [ALERT]\xc3\xa9\r\n".to_vec())]).await;
+        let dir = tight_tempdir();
+        let path = write_two_fake_accounts_config(&dir, healthy.port(), hostile.port());
+
+        let mut out = Vec::new();
+        // An escaped panic fails this test; the timeout bounds a hung probe.
+        let finished = tokio::time::timeout(Duration::from_secs(10), run(&path, &mut out)).await;
+        assert!(finished.is_ok(), "dry-run must finish within the deadline");
+        finished.unwrap().unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(
+            text.contains("  [ok ] XHEALTHYCAP"),
+            "the healthy account's capabilities must be printed:\n{text}"
+        );
+        let hostile_line = format!("Capabilities (127.0.0.1:{}): unavailable (", hostile.port());
+        assert!(
+            text.contains(&hostile_line) && text.contains("IMAP response parser panicked"),
+            "the hostile account must report the contained panic inline:\n{text}"
+        );
+    }
 }
