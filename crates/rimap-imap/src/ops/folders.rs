@@ -42,6 +42,14 @@ pub(crate) async fn list(
     while let Some(name) = stream.next().await {
         let name = name.map_err(map_err)?;
         let folder_name = name.name().to_string();
+        // imap-proto 0.17 decodes a name that is not valid UTF-8 lossily,
+        // replacing each bad byte with U+FFFD. That name no longer addresses
+        // the server's mailbox, and distinct server names can collapse into
+        // one, so a later SELECT would open the wrong folder or none. #951.
+        if folder_name.contains(char::REPLACEMENT_CHARACTER) {
+            tracing::warn!("dropping LIST entry whose mailbox name is not valid UTF-8");
+            continue;
+        }
         // Validate server-returned name. Drop names with control bytes
         // — logged at warn level so operators see malformed LIST
         // responses without losing the whole call. #95.
