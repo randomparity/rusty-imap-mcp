@@ -552,14 +552,20 @@ pub(crate) fn parse_within_limits(raw: &[u8]) -> Option<Message<'_>> {
    `walk_attachment_parts` before reading the root part. Parse through
    `parse_within_limits` in `extract_threading_headers`,
    `extract_message_id` and `extract_subject`.
-Review addendum (branch review pass 2): `enforce_parser_limits` also
-rejects a part whose Content-Type or Content-Disposition field splits by
-`;` into more than 500 segments (`may_exceed_param_budget`,
-`PARSER_MAX_PARAMS = 1_000`), as `parser_param_limit`. Tests
-`parse_rejects_disposition_over_parser_param_limit`,
-`parse_rejects_boundary_after_parser_param_limit` (red without the check)
-and `parse_keeps_filename_below_parser_param_limit`;
-`-E 'test(param_limit)'` → 3 passed.
+Review addendum (branch review): `enforce_parser_limits` also rejects a
+part whose Content-Type or Content-Disposition field holds more than 500
+`=` bytes (`may_exceed_param_budget`, `PARSER_MAX_PARAMS = 1_000`), as
+`parser_param_limit`. Tests `parse_rejects_disposition_over_parser_param_limit`,
+`parse_rejects_boundary_after_parser_param_limit`,
+`parse_rejects_quote_separated_params_over_parser_param_limit`,
+`parse_rejects_fold_separated_params_over_parser_param_limit` (red without
+the check, the last two also red with a `;` count) and
+`parse_keeps_filename_below_parser_param_limit`;
+`-E 'test(param_limit)'` → 5 passed. `safe_parser::guard_parser_panic`
+runs `parse_message_inner`'s extraction (`extract_content`) and
+`walk_attachment_parts`' walk inside `catch_unwind`; its unit test
+`catch_unwind_error_arm_produces_parser_panic` drives it with a panicking
+closure.
 
 4. Focused command → 7 passed; full `rimap-content` suite green; update the
    `Cargo.toml` mail-parser note to say the limits fail closed.

@@ -87,10 +87,14 @@ Decisions:
    `ParseHeaderCountExceeded`,
    `ParseMimePartCountExceeded` or `ParseMimeDepthExceeded` warning. The part
    limit stops the parser at exactly 10,000 parts, so `LIMIT_REACHED` with
-   fewer parts is the depth limit. A parameter takes at most two budget
-   units (an RFC 2231 language and a value) and needs a `;`, so a field split
-   by `;` into more than 500 segments is rejected as `parser_param_limit`;
-   no other silent cap was found in the 1.0.6 field parsers. `parse_message_inner` and
+   fewer parts is the depth limit. The parser spends at most two parameter
+   budget units (an RFC 2231 language and a value) per `=` that opens a
+   value, and parameters may be separated by `;`, a closing quote or a fold,
+   so a Content-Type or Content-Disposition field with more than 500 `=`
+   bytes is rejected as `parser_param_limit`; no other silent cap was found
+   in the 1.0.6 field parsers. `NESTING_LIMIT` (an encoded nested message
+   more than three deep, kept opaque as in 0.11) is not enforced, because
+   nothing reads inside nested messages. `parse_message_inner` and
    `walk_attachment_parts` call it; `extract_threading_headers`,
    `extract_message_id` and `extract_subject` parse through
    `safe_parser::parse_within_limits` and return empty. `MessageParser`
@@ -136,6 +140,10 @@ it. The `Cargo.toml` audit comment records this with today's date.
      now fails as `parser_depth_limit`; multipart nesting 64 or more deep
      reports `parser_depth_limit` where 0.11 reported `mime_depth`. Accepted:
      both fail closed, and legitimate mail does not nest that deep.
+   - A Content-Type or Content-Disposition field with more than 500 `=`
+     bytes fails as `parser_param_limit` even when no parameter was dropped
+     (for example a very long Q-encoded filename). Accepted: fail closed,
+     and such fields are rare.
 4. **Covered elsewhere**
    - Bypass of the HTML sanitizer: `html-oracle` nightly (HARD gate).
    - `encodify` `unsafe` audit: #952 note in `Cargo.toml`.
@@ -150,7 +158,9 @@ it. The `Cargo.toml` audit comment records this with today's date.
   `encodify`'s `unsafe` decoders, both now reached by untrusted bytes, and in
   `hashify` as a build-time proc-macro.
 - **Control per boundary:** `MAX_MESSAGE_BYTES` before parsing;
-  `scrub_header_smuggling` before parsing; `safe_parse` catches panics;
+  `scrub_header_smuggling` before parsing; `safe_parse` catches panics,
+  and `guard_parser_panic` extends that to the extraction and attachment
+  walk, where 1.0 decodes bodies lazily;
   `enforce_parser_limits` on the parser's limit flags (decision 3);
   `MAX_HEADER_COUNT`, `MAX_MIME_PARTS`, `MAX_MIME_DEPTH`, body byte limits
   after parsing; every string through the sanitizers.
