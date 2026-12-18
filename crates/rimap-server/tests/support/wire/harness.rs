@@ -1108,11 +1108,11 @@ allowed_base_dir = "{}"
 /// and the tempdir embeds the runner's temp path. Both the raw and the
 /// canonical spelling are redacted, since the server may log either.
 fn shutdown_timeout_report(waited: Duration, stderr: &str, tempdir: &std::path::Path) -> String {
-    let canonical = tempdir.canonicalize().ok();
-    let canonical = canonical.as_deref().map(std::path::Path::to_string_lossy);
-    let raw = tempdir.to_string_lossy();
-    let spellings: Vec<&str> = canonical.as_deref().into_iter().chain([&*raw]).collect();
-    let redacted = redact_tempdir(stderr, &spellings);
+    let raw = tempdir.display().to_string();
+    let canonical = tempdir
+        .canonicalize()
+        .map_or_else(|_| raw.clone(), |path| path.display().to_string());
+    let redacted = redact_tempdir(stderr, &[&raw, &canonical]);
     format!(
         "server did not exit within {SHUTDOWN_TIMEOUT:?} of stdin EOF (waited {waited:?})\n\
          --- captured stderr (tempdir redacted) ---\n{redacted}"
