@@ -432,26 +432,20 @@ fn convert_bs_inner(
         } => {
             let mime_type = common.ty.ty.to_string();
             let mime_subtype = common.ty.subtype.to_string();
-            let params = common
-                .ty
-                .params
-                .as_ref()
-                .map(|p| {
-                    p.iter()
-                        .map(|(k, v)| (k.to_string(), v.to_string()))
-                        .collect()
-                })
-                .unwrap_or_default();
+            let params = common.ty.params.as_ref().map_or_default(|p| {
+                p.iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect()
+            });
             let disposition_params = common
                 .disposition
                 .as_ref()
                 .and_then(|d| d.params.as_ref())
-                .map(|p| {
+                .map_or_default(|p| {
                     p.iter()
                         .map(|(k, v)| (k.to_string(), v.to_string()))
                         .collect()
-                })
-                .unwrap_or_default();
+                });
             let encoding = match &other.transfer_encoding {
                 async_imap::imap_proto::ContentEncoding::SevenBit => "7bit".to_string(),
                 async_imap::imap_proto::ContentEncoding::EightBit => "8bit".to_string(),

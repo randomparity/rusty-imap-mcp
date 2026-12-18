@@ -18,7 +18,7 @@ exclude = ["fuzz", "html-oracle"]
 [workspace.package]
 version = "0.3.0-dev"
 edition = "2024"
-rust-version = "1.88.0"
+rust-version = "1.98.0"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/randomparity/rusty-imap-mcp"
 authors = ["David Christensen"]
@@ -59,7 +59,6 @@ secrecy = "0.10"
 # Authorization primitives
 governor = "0.10"
 utf7-imap = "0.3.2"
-nonzero_ext = "0.3"
 parking_lot = "0.12"
 # Lock-free Arc swap for session-scoped mutable state. MIT OR Apache-2.0.
 arc-swap = "1"
@@ -151,7 +150,7 @@ rand = "0.10"
 # mail-builder 0.5 -> 1.0 re-audited 2026-10-21 (SC-DEP-09): same optional
 # dependency (gethostname), no build.rs or proc-macros; unsafe forbidden.
 # Outbound byte snapshots pin folding, encoded words, and RFC 2231 parameters.
-# Requires Rust 1.88, matching the workspace MSRV.
+# Requires Rust 1.88, below the workspace MSRV.
 mail-builder = "1.0"
 # Re-audited 0.11.5 -> 0.11.9 on 2026-10-21 (SC-DEP-09): no build.rs or
 # added unsafe/fs/process/network source. Header-name mapping and address /
@@ -167,9 +166,6 @@ mail-parser = "0.11"
 encoding_rs = "0.8"
 unicode-normalization = "0.1"
 unicode-segmentation = "1.13"
-# unicode-properties provides UAX #44 general-category lookups used by
-# rimap-content::lookalike for script/category checks (Sprint 4b).
-unicode-properties = "0.1.4"
 
 # Sprint 4b: HTML + lookalike content pipeline
 # scraper pulls html5ever + selectors transitively — no direct html5ever dep.

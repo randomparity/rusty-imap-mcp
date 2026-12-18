@@ -203,8 +203,7 @@ fn validate_multi_inner(config: MultiAccountConfig) -> Result<ValidatedMultiConf
             .security
             .as_ref()
             .and_then(|overrides| overrides.tools.as_ref())
-            .map(|tools| tools.keys().cloned().collect())
-            .unwrap_or_default();
+            .map_or_default(|tools| tools.keys().cloned().collect());
         // Same reason, same timing: the folder lists replace whole-list, so
         // after the merge a resolved list cannot say which layer wrote it
         // (#696).

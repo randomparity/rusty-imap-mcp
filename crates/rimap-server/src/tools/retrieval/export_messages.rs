@@ -582,8 +582,7 @@ fn export_token() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
-        .unwrap_or(0);
+        .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX));
     let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
     format!("{nanos:016x}{seq:04x}")
 }
@@ -964,12 +963,13 @@ mod source_seam_tests {
     }
 
     impl ExportSource for FakeSource {
-        async fn fetch_sizes(
+        fn fetch_sizes(
             &self,
             _folder: &str,
             uids: &[Uid],
             _expected: u32,
-        ) -> Result<(Vec<(u32, Option<u32>)>, Option<u32>), rimap_core::RimapError> {
+        ) -> impl Future<Output = Result<(Vec<(u32, Option<u32>)>, Option<u32>), rimap_core::RimapError>>
+        {
             let requested: std::collections::BTreeSet<u32> = uids.iter().map(|u| u.get()).collect();
             let sizes = self
                 .bodies
@@ -977,27 +977,29 @@ mod source_seam_tests {
                 .filter(|s| requested.contains(&s.uid))
                 .map(|s| (s.uid, Some(u32::try_from(s.body.len()).unwrap())))
                 .collect();
-            Ok((sizes, self.uid_validity))
+            std::future::ready(Ok((sizes, self.uid_validity)))
         }
 
-        async fn fetch_one_body(
+        fn fetch_one_body(
             &self,
             _folder: &str,
             uid: Uid,
             expected: u32,
             body_limit: u64,
-        ) -> Result<Vec<u8>, rimap_core::RimapError> {
+        ) -> impl Future<Output = Result<Vec<u8>, rimap_core::RimapError>> {
             self.seen_expected.borrow_mut().push(expected);
             self.seen_body_limits.borrow_mut().push(body_limit);
-            if let Some(make_err) = self.body_error {
-                return Err(make_err());
-            }
-            let found = self
-                .bodies
-                .iter()
-                .find(|s| s.uid == uid.get())
-                .expect("fetch_one_body called for an unseeded uid");
-            Ok(found.body.clone())
+            let result = match self.body_error {
+                Some(make_err) => Err(make_err()),
+                None => Ok(self
+                    .bodies
+                    .iter()
+                    .find(|s| s.uid == uid.get())
+                    .expect("fetch_one_body called for an unseeded uid")
+                    .body
+                    .clone()),
+            };
+            std::future::ready(result)
         }
     }
 
@@ -1118,14 +1120,15 @@ mod source_seam_tests {
     }
 
     impl ExportSource for AllAbsentSource {
-        async fn fetch_sizes(
+        fn fetch_sizes(
             &self,
             _folder: &str,
             _uids: &[Uid],
             _expected: u32,
-        ) -> Result<(Vec<(u32, Option<u32>)>, Option<u32>), rimap_core::RimapError> {
+        ) -> impl Future<Output = Result<(Vec<(u32, Option<u32>)>, Option<u32>), rimap_core::RimapError>>
+        {
             // Return an empty size list: every requested UID is not present.
-            Ok((vec![], Some(self.uid_validity)))
+            std::future::ready(Ok((vec![], Some(self.uid_validity))))
         }
 
         async fn fetch_one_body(
@@ -1204,12 +1207,13 @@ mod source_seam_tests {
     }
 
     impl ExportSource for PreflightFailNoFetchSource {
-        async fn fetch_sizes(
+        fn fetch_sizes(
             &self,
             _folder: &str,
             uids: &[Uid],
             _expected: u32,
-        ) -> Result<(Vec<(u32, Option<u32>)>, Option<u32>), rimap_core::RimapError> {
+        ) -> impl Future<Output = Result<(Vec<(u32, Option<u32>)>, Option<u32>), rimap_core::RimapError>>
+        {
             let requested: std::collections::BTreeSet<u32> = uids.iter().map(|u| u.get()).collect();
             let sizes = self
                 .present
@@ -1217,7 +1221,7 @@ mod source_seam_tests {
                 .filter(|(u, _)| requested.contains(u))
                 .map(|(u, sz)| (*u, Some(*sz)))
                 .collect();
-            Ok((sizes, Some(self.uid_validity)))
+            std::future::ready(Ok((sizes, Some(self.uid_validity))))
         }
 
         async fn fetch_one_body(
@@ -1312,32 +1316,34 @@ mod source_seam_tests {
     }
 
     impl ExportSource for UnderReportSource {
-        async fn fetch_sizes(
+        fn fetch_sizes(
             &self,
             _folder: &str,
             uids: &[Uid],
             _expected: u32,
-        ) -> Result<(Vec<(u32, Option<u32>)>, Option<u32>), rimap_core::RimapError> {
+        ) -> impl Future<Output = Result<(Vec<(u32, Option<u32>)>, Option<u32>), rimap_core::RimapError>>
+        {
             let sizes = uids
                 .iter()
                 .map(|u| (u.get(), Some(self.reported)))
                 .collect();
-            Ok((sizes, Some(self.uid_validity)))
+            std::future::ready(Ok((sizes, Some(self.uid_validity))))
         }
 
-        async fn fetch_one_body(
+        fn fetch_one_body(
             &self,
             _folder: &str,
             _uid: Uid,
             _expected: u32,
             body_limit: u64,
-        ) -> Result<Vec<u8>, rimap_core::RimapError> {
-            if self.body.len() as u64 > body_limit {
-                return Err(rimap_core::RimapError::from(
+        ) -> impl Future<Output = Result<Vec<u8>, rimap_core::RimapError>> {
+            std::future::ready(if self.body.len() as u64 > body_limit {
+                Err(rimap_core::RimapError::from(
                     rimap_imap::ImapError::SizeLimit { limit: body_limit },
-                ));
-            }
-            Ok(self.body.clone())
+                ))
+            } else {
+                Ok(self.body.clone())
+            })
         }
     }
 

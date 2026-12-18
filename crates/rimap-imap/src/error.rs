@@ -395,7 +395,7 @@ mod tests {
                 );
             }
             #[expect(clippy::panic, reason = "intentional test assertion failure path")]
-            other => panic!("expected RimapError::UidValidityChanged, got {other:?}",),
+            other => panic!("expected RimapError::UidValidityChanged, got {other:?}"),
         }
     }
 

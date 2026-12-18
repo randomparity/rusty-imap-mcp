@@ -214,13 +214,13 @@ mod test_support_reexports {
         // sanitize_html: minimal HTML body should round-trip without panic.
         let result = super::sanitize_html(b"<p>hi</p>", Some("utf-8"))
             .expect("sanitize_html on minimal HTML must succeed");
-        assert!(!result.body_text.is_empty());
+        assert_ne!(result.body_text, "");
 
         // scrub_header_smuggling: a clean encoded-word produces no warnings.
         let mut warnings: Vec<SecurityWarning> = Vec::new();
         let raw = b"Subject: =?utf-8?B?aGVsbG8=?=\r\n\r\nbody";
         let scrubbed = super::scrub_header_smuggling(raw, &mut warnings);
         assert!(warnings.is_empty(), "clean encoded word should not warn");
-        assert!(!scrubbed.is_empty());
+        assert_ne!(scrubbed, [] as [u8; 0]);
     }
 }

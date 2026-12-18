@@ -27,8 +27,7 @@ pub fn fresh_canary() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+        .map_or(0, |d| d.as_nanos());
     let pid = std::process::id();
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     format!("RIMAP-CANARY-{nanos:x}-{pid:x}-{n:x}")

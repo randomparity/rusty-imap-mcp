@@ -103,10 +103,10 @@ pub fn assert_envelope_valid(response: &Value) {
         (true, false) => assert_valid(response, "JSONRPCResultResponse"),
         (false, true) => assert_valid(response, "JSONRPCErrorResponse"),
         (true, true) => {
-            panic!("envelope must not contain both `result` and `error`; got {response}",)
+            panic!("envelope must not contain both `result` and `error`; got {response}")
         }
         (false, false) => {
-            panic!("envelope must contain either `result` or `error`; got {response}",)
+            panic!("envelope must contain either `result` or `error`; got {response}")
         }
     }
 }

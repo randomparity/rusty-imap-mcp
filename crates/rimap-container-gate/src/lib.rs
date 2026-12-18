@@ -179,8 +179,7 @@ fn binary_present(bin: &str) -> bool {
     Command::new(bin)
         .arg("--version")
         .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+        .is_ok_and(|o| o.status.success())
 }
 
 /// Decide what a finished probe means. Only a stderr naming an unreachable

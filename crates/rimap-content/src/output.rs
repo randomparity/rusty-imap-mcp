@@ -208,7 +208,7 @@ mod tests {
     fn content_default_meta_is_empty() {
         let meta = ContentMeta::default();
         assert!(meta.from.is_none());
-        assert!(meta.to.is_empty());
+        assert_eq!(meta.to, [] as [String; 0]);
         assert_eq!(meta.original_size_bytes, 0);
         assert!(!meta.body_truncated);
     }

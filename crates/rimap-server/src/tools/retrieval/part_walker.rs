@@ -145,7 +145,7 @@ mod tests {
         let bs = wrap_multipart(single("text", "plain"), 70);
         let mut ids = Vec::new();
         walk_body_structure(&bs, |id, _| ids.push(id.to_string()));
-        assert!(ids.is_empty());
+        assert_eq!(ids, [] as [String; 0]);
     }
 
     #[test]

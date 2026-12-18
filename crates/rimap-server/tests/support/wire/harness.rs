@@ -559,7 +559,11 @@ allowed_base_dir = "{}"
     /// this to inject `RUSTY_IMAP_MCP_PASSWORD` (the env-var
     /// fallback for the keyring) without polluting the test
     /// process's env.
-    #[expect(clippy::unused_async, reason = "uniform async surface")]
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "uniform async surface"
+    )]
     pub async fn spawn_with_config(
         config_path: &std::path::Path,
         tempdir: TempDir,
@@ -604,7 +608,11 @@ allowed_base_dir = "{}"
     /// reader; the next write the server attempts will fail with
     /// `BrokenPipe`. Used by `pre_initialize_envelope_write_failure`
     /// to exercise the propagated-error path on transport failure.
-    #[expect(clippy::unused_async, reason = "uniform async surface")]
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "uniform async surface"
+    )]
     pub async fn spawn_with_closed_stdout() -> DetachedStdoutHarness {
         // Before the tempdir, so `setup_began` covers every parent-side item
         // the #638 log lumped in with the child's lifetime.

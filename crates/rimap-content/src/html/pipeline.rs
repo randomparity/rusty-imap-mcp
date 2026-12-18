@@ -285,10 +285,10 @@ mod tests {
     #[test]
     fn sanitize_empty_input_returns_empty_result() {
         let result = sanitize(b"", None).expect("empty input is valid");
-        assert!(result.body_text.is_empty());
+        assert_eq!(result.body_text, "");
         // ammonia returns an empty string for empty input.
-        assert!(result.body_html.is_empty());
-        assert!(result.anchor_hrefs.is_empty());
+        assert_eq!(result.body_html, "");
+        assert_eq!(result.anchor_hrefs, [] as [String; 0]);
         assert!(result.warnings.is_empty());
     }
 
@@ -299,7 +299,7 @@ mod tests {
         let result = sanitize(html, Some("utf-8")).expect("valid html parses");
         assert_eq!(result.body_text, "hello");
         assert!(result.body_html.contains("<p>hello</p>"));
-        assert!(result.anchor_hrefs.is_empty());
+        assert_eq!(result.anchor_hrefs, [] as [String; 0]);
         assert!(result.warnings.is_empty());
     }
 

@@ -615,7 +615,10 @@ allowed_base_dir = "{base}"
         let dir = TempDir::new().unwrap();
         let acfg = folder_account(&dir, "work");
         let matrix = account_tool_matrix(&acfg, Some(&[]));
-        assert!(matrix.protected_folders.is_empty());
+        assert_eq!(
+            matrix.protected_folders,
+            [] as [rimap_audit::FolderEntry; 0]
+        );
         assert_eq!(render_folder_list(&matrix.protected_folders), "none");
     }
 

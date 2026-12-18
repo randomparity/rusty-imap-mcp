@@ -117,7 +117,7 @@ mod tests {
         let h = extract_threading_headers(raw);
         assert!(h.message_id.is_none());
         assert!(h.in_reply_to.is_none());
-        assert!(h.references.is_empty());
+        assert_eq!(h.references, [] as [String; 0]);
     }
 
     #[test]

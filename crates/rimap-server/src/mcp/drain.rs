@@ -766,9 +766,7 @@ mod dispatch_drain_tests {
     async fn await_records(path: &std::path::Path, n: usize) {
         let deadline = Instant::now() + REGISTRATION_BARRIER;
         while Instant::now() < deadline {
-            let count = std::fs::read_to_string(path)
-                .map(|c| c.lines().count())
-                .unwrap_or(0);
+            let count = std::fs::read_to_string(path).map_or(0, |c| c.lines().count());
             if count >= n {
                 return;
             }

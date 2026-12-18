@@ -182,7 +182,7 @@ fn prune_rotated_siblings(active: &Path, keep: u32, retention_seconds: Option<u6
     }
 
     // Sort newest-first.
-    siblings.sort_by(|a, b| b.0.cmp(&a.0));
+    siblings.sort_by_key(|a| std::cmp::Reverse(a.0));
 
     let keep_usize = usize::try_from(keep).unwrap_or(usize::MAX);
     let cutoff = retention_seconds.map(|secs| {
