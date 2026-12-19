@@ -5,12 +5,13 @@
 //!
 //! `imap-proto` 0.17 can panic on server bytes: `Outcome::parse` slices off
 //! the first byte of the text after a response code (`&s[1..]`), which is not
-//! a char boundary when that text starts with a multi-byte character, and
-//! `rfc5464::slice_to_str` unwraps `from_utf8` on a METADATA mailbox. Without
+//! a char boundary when that text starts with a multi-byte character,
+//! `rfc5464::slice_to_str` unwraps `from_utf8` on a METADATA mailbox, and
+//! `msg_att_internal_date` unwraps an `INTERNALDATE NIL` (issue #975). Without
 //! containment the panic unwinds the caller's task, so an MCP request never
 //! gets a response. Each scenario asserts the returned error inside a timeout,
 //! and covers both call paths: the connect (greeting, LOGIN reply) and a
-//! command body, read-only (LIST) and mutating (CREATE).
+//! command body, read-only (LIST, FETCH) and mutating (CREATE).
 //!
 //! The `--dry-run` preflight probe gets the same containment (issue #985):
 //! its greeting and pre-auth `CAPABILITY` reads, over implicit TLS and over
@@ -19,6 +20,7 @@
 //! Fake, no container runtime — runs on every PR.
 #![expect(clippy::expect_used, clippy::panic, reason = "tests")]
 
+use std::num::NonZeroU32;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -29,6 +31,7 @@ use rimap_core::{ErrorCode, TlsFingerprint};
 use rimap_fake_imap::fake_imap::{FakeImapServer, StaticResolver, Step, login_preamble};
 use rimap_imap::error::ImapError;
 use rimap_imap::preflight::probe_preflight;
+use rimap_imap::types::{FetchSpec, Uid};
 use rimap_imap::{ConnectionConfig, ImapEncryption};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
@@ -182,6 +185,41 @@ async fn unsolicited_metadata_with_invalid_mailbox_is_contained() {
     ]);
     let (err, _server) = list_error(steps).await;
     assert_contained(&err, "list", false);
+}
+
+/// Command path: a FETCH item with `INTERNALDATE NIL` (issue #975). The
+/// grammar allows only a quoted date-time there, but `imap-proto` parses it as
+/// an nstring and unwraps the result, so NIL panics the parser whatever items
+/// were requested. FETCH is read-only: the outcome is known.
+#[tokio::test]
+async fn fetch_internaldate_nil_is_contained() {
+    let mut steps = login_preamble("IMAP4rev1 UIDPLUS");
+    steps.extend([
+        Step::Expect { verb: "EXAMINE" },
+        Step::Send(b"* 1 EXISTS\r\n* OK [UIDVALIDITY 1] .\r\n".to_vec()),
+        Step::Reply {
+            text: "OK [READ-ONLY] EXAMINE completed",
+        },
+        Step::Expect { verb: "UID FETCH" },
+        Step::Send(b"* 1 FETCH (UID 5 INTERNALDATE NIL)\r\n".to_vec()),
+        Step::Reply {
+            text: "OK FETCH completed",
+        },
+    ]);
+    let server = FakeImapServer::start(steps).await;
+    let conn = server.connection("user@example.com");
+    let mut spec = FetchSpec::default();
+    spec.uid = true;
+    let uid = Uid::from(NonZeroU32::new(5).expect("nonzero"));
+    let call = tokio::spawn(async move { conn.fetch("INBOX", &[uid], spec, None).await });
+    let joined = tokio::time::timeout(DEADLINE, call)
+        .await
+        .expect("fetch must return within the deadline");
+    let err = joined
+        .expect("a parser panic must not escape fetch")
+        .expect_err("a panicking FETCH item fails the call");
+    assert_contained(&err, "fetch", false);
+    assert_eq!(err.code(), ErrorCode::ImapProtocol);
 }
 
 /// Mutating command path: the tagged completion of CREATE panics the parser.
