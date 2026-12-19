@@ -3,8 +3,9 @@
 ## Problem
 
 `imap-proto` 0.17 parses `INTERNALDATE` as an nstring and unwraps it
-(`rfc3501/mod.rs:892`), so a non-conforming `* n FETCH (... INTERNALDATE NIL)` panics the
-parser. `contain_parser_panic` (`connection/dispatch.rs`) should turn that into
+(`rfc3501/mod.rs:892`). The issue inferred a panic from source; a probe run on this branch
+confirmed it: `* 1 FETCH (UID 5 INTERNALDATE NIL)` panics with `Option::unwrap()` on `None`
+(had it not, the run would have stopped and asked before choosing an assertion). `contain_parser_panic` (`connection/dispatch.rs`) should turn that into
 `ImapError::ParserPanic`, but no test drives this trigger, so a regression in containment
 on the FETCH path would go unnoticed.
 
