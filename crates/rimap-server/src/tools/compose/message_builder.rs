@@ -202,7 +202,7 @@ pub(crate) fn validate_recipient_set(
 ///
 /// The subject comes from `rimap_content::extract_subject`, which RFC
 /// 2047-decodes it, so it can contain bare CR/LF and other controls.
-/// `mail_builder` 1.0 drops bare CR/LF from header values, but every control
+/// `mail_builder` 2.0 drops bare CR/LF from header values, but every control
 /// character is still stripped here before the value reaches the builder, so
 /// header-injection safety does not depend on the builder version. The
 /// result is capped at `MAX_SUBJECT_LEN` on a char boundary.
@@ -723,16 +723,10 @@ mod tests {
         assert_eq!(orig_msg_id, "original-id-123@example.com");
 
         let mut ref_ids: Vec<String> = Vec::new();
-        match parsed_original.references() {
-            mail_parser::HeaderValue::Text(t) => {
-                ref_ids.push(t.to_string());
+        if let Some(list) = parsed_original.references() {
+            for r in list.iter() {
+                ref_ids.push(r.to_string());
             }
-            mail_parser::HeaderValue::TextList(list) => {
-                for r in list {
-                    ref_ids.push(r.to_string());
-                }
-            }
-            _ => {}
         }
         ref_ids.push(orig_msg_id.to_string());
 
@@ -748,24 +742,14 @@ mod tests {
 
         let parsed_reply = mail_parser::MessageParser::new().parse(&reply).unwrap();
 
-        let in_reply_to = parsed_reply.in_reply_to();
-        assert_eq!(
-            in_reply_to.as_text().unwrap(),
-            "original-id-123@example.com"
-        );
+        let in_reply_to = parsed_reply.in_reply_to().unwrap();
+        assert_eq!(in_reply_to.first().unwrap(), "original-id-123@example.com");
 
-        match parsed_reply.references() {
-            mail_parser::HeaderValue::TextList(list) => {
-                let refs: Vec<&str> = list.iter().map(AsRef::as_ref).collect();
-                assert_eq!(
-                    refs,
-                    vec!["root-id@example.com", "original-id-123@example.com",]
-                );
-            }
-            other => {
-                panic!("expected TextList for References, got {other:?}")
-            }
-        }
+        let refs: Vec<&str> = parsed_reply.references().unwrap().iter().collect();
+        assert_eq!(
+            refs,
+            vec!["root-id@example.com", "original-id-123@example.com",]
+        );
     }
 
     /// Multiple To addresses produce a single To header with all
@@ -792,7 +776,8 @@ mod tests {
         let parsed = mail_parser::MessageParser::new().parse(&raw).unwrap();
 
         let to_addrs = parsed.to().unwrap();
-        let list = to_addrs.as_list().unwrap();
+        assert!(!to_addrs.has_groups());
+        let list: Vec<_> = to_addrs.mailboxes().collect();
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].address().unwrap(), "a@example.com");
         assert_eq!(list[1].address().unwrap(), "b@example.com");
@@ -1272,7 +1257,7 @@ mod tests {
         );
         // Threading preserved from the fetched bytes.
         assert_eq!(
-            parsed.in_reply_to().as_text().unwrap(),
+            parsed.in_reply_to().unwrap().first().unwrap(),
             "orig-123@example.com",
         );
 
@@ -1583,7 +1568,6 @@ mod tests {
 
     #[test]
     fn assemble_attachment_produces_multipart_mixed() {
-        use mail_parser::MimeHeaders as _;
         let input = html_input("body", None);
         let builder = build_message_headers("me@example.com", &input, false);
         let reads = vec![read_of("application/pdf", "report.pdf", b"%PDF-1.4 data")];
@@ -1679,7 +1663,7 @@ mod tests {
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "tests")]
 mod outbound_bytes_snapshots {
-    use mail_parser::{MessageParser, MimeHeaders};
+    use mail_parser::MessageParser;
 
     use super::{
         AddressInput, AttachmentRead, ComposeInput, assemble_message, build_forward_message,
@@ -1810,7 +1794,7 @@ mod outbound_bytes_snapshots {
         let names: Vec<_> = parsed
             .to()
             .unwrap()
-            .iter()
+            .mailboxes()
             .map(|a| a.name().unwrap())
             .collect();
         assert_eq!(names, ["Zoë Ångström", "田中 太郎"]);
@@ -1831,8 +1815,8 @@ mod outbound_bytes_snapshots {
         let raw = build(&msg, Vec::new());
         let parsed = MessageParser::new().parse(&raw).unwrap();
         let to = parsed.to().unwrap();
-        assert_eq!(to.iter().count(), 8);
-        for (i, a) in to.iter().enumerate() {
+        assert_eq!(to.mailboxes().count(), 8);
+        for (i, a) in to.mailboxes().enumerate() {
             assert_eq!(a.name(), Some("Recipient With A Long Name"));
             assert_eq!(a.address(), Some(format!("r{i}@example.com").as_str()));
         }
@@ -1876,6 +1860,35 @@ mod outbound_bytes_snapshots {
             .map(|part| part.content_type().unwrap().attribute("name").unwrap())
             .collect();
         assert_eq!(ct_names, names);
+        insta::assert_snapshot!(normalize(&raw, false));
+    }
+
+    /// A plain-ASCII subject and attachment filename longer than one line:
+    /// mail-builder 2.x folds the subject between words and writes the long
+    /// parameter as RFC 2231 continuations, and both must decode back.
+    #[test]
+    fn long_ascii_subject_and_filename() {
+        let msg = input(
+            vec![addr(Some("Bob"), "bob@example.com")],
+            "Quarterly planning notes for the operations, finance and engineering \
+             review meeting scheduled next week",
+            "See attached.\n",
+        );
+        let filename = "quarterly-planning-notes-for-the-operations-finance-and-engineering-review-meeting.pdf";
+        let reads = vec![AttachmentRead {
+            filename: filename.to_string(),
+            content_type: "application/pdf".to_string(),
+            bytes: b"%PDF-1.4\n".to_vec(),
+        }];
+        let raw = build(&msg, reads);
+        let parsed = MessageParser::new().parse(&raw).unwrap();
+        assert_eq!(parsed.subject(), Some(msg.subject.as_str()));
+        let part = parsed.attachments().next().unwrap();
+        assert_eq!(part.attachment_name(), Some(filename));
+        assert_eq!(
+            part.content_type().unwrap().attribute("name"),
+            Some(filename)
+        );
         insta::assert_snapshot!(normalize(&raw, false));
     }
 

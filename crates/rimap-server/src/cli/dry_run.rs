@@ -102,8 +102,9 @@ fn write_fingerprint_section<W: Write>(
             )?;
         }
         (Err(_), _) => {
-            // Connect / Timeout / TlsHandshake-non-mismatch / Protocol: nothing
-            // to print. The capabilities-section already shows the error.
+            // Connect / Timeout / TlsHandshake-non-mismatch / Protocol /
+            // ParserPanic: nothing to print. The capabilities-section already
+            // shows the error.
         }
     }
     Ok(())
@@ -660,6 +661,87 @@ allowed_base_dir = "{base}"
         assert!(
             text.contains("Account: personal"),
             "multi-account output must contain 'Account: personal':\n{text}"
+        );
+    }
+
+    /// A config whose `hostile` and `trailing` accounts probe the loopback
+    /// fakes on `hostile_port` and `trailing_port` over implicit TLS, unpinned.
+    /// Accounts run in name order, so `hostile` is probed first.
+    fn write_two_fake_accounts_config(
+        dir: &TempDir,
+        hostile_port: u16,
+        trailing_port: u16,
+    ) -> PathBuf {
+        let audit = dir.path().join("audit.jsonl");
+        let config_path = dir.path().join("config.toml");
+        let body = format!(
+            r#"
+[[accounts]]
+name = "hostile"
+
+[accounts.imap]
+host = "127.0.0.1"
+port = {hostile_port}
+username = "alice@hostile.test"
+
+[[accounts]]
+name = "trailing"
+
+[accounts.imap]
+host = "127.0.0.1"
+port = {trailing_port}
+username = "alice@trailing.test"
+
+[audit]
+path = "{audit}"
+allowed_base_dir = "{base}"
+"#,
+            audit = audit.display(),
+            base = dir.path().display(),
+        );
+        std::fs::write(&config_path, body).unwrap();
+        config_path
+    }
+
+    /// The first account's greeting panics the IMAP parser (#985): the dry-run
+    /// still completes and goes on to print the next account's capabilities.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn dry_run_reports_other_accounts_after_a_parser_panic() {
+        use std::time::Duration;
+
+        use rimap_fake_imap::fake_imap::{FakeImapServer, Step};
+
+        let trailing = FakeImapServer::start(vec![
+            Step::Send(b"* OK fake ready\r\n".to_vec()),
+            Step::Expect { verb: "CAPABILITY" },
+            Step::Send(b"* CAPABILITY IMAP4rev1 XTRAILINGCAP\r\n".to_vec()),
+            Step::Reply {
+                text: "OK CAPABILITY completed",
+            },
+        ])
+        .await;
+        let hostile =
+            FakeImapServer::start(vec![Step::Send(b"* OK [ALERT]\xc3\xa9\r\n".to_vec())]).await;
+        let dir = tight_tempdir();
+        let path = write_two_fake_accounts_config(&dir, hostile.port(), trailing.port());
+
+        let mut out = Vec::new();
+        // An escaped panic fails this test; the timeout bounds a hung probe.
+        let finished = tokio::time::timeout(Duration::from_secs(10), run(&path, &mut out)).await;
+        assert!(finished.is_ok(), "dry-run must finish within the deadline");
+        finished.unwrap().unwrap();
+        let text = String::from_utf8(out).unwrap();
+        let hostile_line = format!("Capabilities (127.0.0.1:{}): unavailable (", hostile.port());
+        let hostile_at = text.find(&hostile_line);
+        assert!(
+            hostile_at.is_some() && text.contains("IMAP response parser panicked"),
+            "the hostile account must report the contained panic inline:\n{text}"
+        );
+        let trailing_at = text.find("  [ok ] XTRAILINGCAP");
+        assert!(
+            trailing_at > hostile_at,
+            "the account after the hostile one must still be probed:\n{text}"
         );
     }
 }

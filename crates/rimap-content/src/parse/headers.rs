@@ -4,30 +4,30 @@
 //! address/subject/date headers) and the parent module (which harvests
 //! mailing-list headers and enforces header-count limits).
 
-use mail_parser::{Address, Header, HeaderValue, Message};
+use mail_parser::{AddressList, Header, HeaderName, HeaderValue, Mailbox, Message, TextList};
 
 use crate::error::ContentError;
 use crate::output::{MailingListInfo, SecurityWarning, SelectedHeader, WarningCode};
-use crate::parse::meta::format_addr;
+use crate::parse::meta::format_mailbox;
 use crate::parse::{MAX_HEADER_BYTES, MAX_HEADER_COUNT};
 use crate::unicode;
 
-/// Append the domain of every address in `group` to `out`, tagging each
-/// with `label`. No-op when `group` is `None`.
+/// Append the domain of every mailbox in `list` (groups flattened) to
+/// `out`, tagging each with `label`. No-op when `list` is `None`.
 pub(super) fn push_domains_from(
-    group: Option<&Address<'_>>,
+    list: Option<AddressList<'_>>,
     label: &str,
     out: &mut Vec<(String, String)>,
 ) {
-    let Some(address) = group else { return };
-    for addr in address.iter() {
-        if let Some(domain) = crate::parse::meta::addr_domain(addr) {
+    let Some(list) = list else { return };
+    for mailbox in list.mailboxes() {
+        if let Some(domain) = crate::parse::meta::mailbox_domain(&mailbox) {
             out.push((domain, label.to_string()));
         }
     }
 }
 
-/// Pre-extract domains from structured `Addr.address` fields for
+/// Pre-extract domains from structured `Mailbox::address` fields for
 /// all header address sources (From, To, Cc, Reply-To). Using the
 /// parser's structured data is more reliable than re-parsing the
 /// rendered display string.
@@ -59,51 +59,38 @@ pub(super) fn enforce_header_count(
     Ok(())
 }
 
-/// Extract the first textual value from a `HeaderValue`, sanitize it,
-/// and return `None` if the header is `Empty` or non-textual.
-pub(super) fn header_value_first_text(
-    value: &HeaderValue<'_>,
+/// Sanitize the first item of a message-identifier list; `None` when
+/// the header is absent or the list is empty.
+pub(super) fn text_list_first(
+    list: Option<TextList<'_>>,
     location: &str,
     warnings: &mut Vec<SecurityWarning>,
 ) -> Option<String> {
-    let raw = match value {
-        HeaderValue::Text(s) => s.as_ref().to_string(),
-        HeaderValue::TextList(list) => list.first()?.as_ref().to_string(),
-        HeaderValue::Address(_)
-        | HeaderValue::DateTime(_)
-        | HeaderValue::ContentType(_)
-        | HeaderValue::Received(_)
-        | HeaderValue::Empty => return None,
-    };
+    let raw = list?.first()?;
     let (text, mut new_warnings) =
         unicode::sanitize(raw.as_bytes(), Some("utf-8"), MAX_HEADER_BYTES, location);
     warnings.append(&mut new_warnings);
     Some(text)
 }
 
-/// Extract every textual value from a `HeaderValue` and sanitize each.
-pub(super) fn header_value_all_text(
-    value: &HeaderValue<'_>,
+/// Sanitize every item of a message-identifier list; empty when the
+/// header is absent.
+pub(super) fn text_list_all(
+    list: Option<TextList<'_>>,
     location: &str,
     warnings: &mut Vec<SecurityWarning>,
 ) -> Vec<String> {
-    let raws: Vec<String> = match value {
-        HeaderValue::Text(s) => vec![s.as_ref().to_string()],
-        HeaderValue::TextList(list) => list.iter().map(|s| s.as_ref().to_string()).collect(),
-        HeaderValue::Address(_)
-        | HeaderValue::DateTime(_)
-        | HeaderValue::ContentType(_)
-        | HeaderValue::Received(_)
-        | HeaderValue::Empty => return Vec::new(),
+    let Some(list) = list else {
+        return Vec::new();
     };
-    raws.into_iter()
-        .map(|raw| {
-            let (text, mut new_warnings) =
-                unicode::sanitize(raw.as_bytes(), Some("utf-8"), MAX_HEADER_BYTES, location);
-            warnings.append(&mut new_warnings);
-            text
-        })
-        .collect()
+    let mut out = Vec::with_capacity(list.len());
+    for raw in list.iter() {
+        let (text, mut new_warnings) =
+            unicode::sanitize(raw.as_bytes(), Some("utf-8"), MAX_HEADER_BYTES, location);
+        warnings.append(&mut new_warnings);
+        out.push(text);
+    }
+    out
 }
 
 /// Extract the caller-requested header names from `message`, sanitizing
@@ -127,8 +114,8 @@ pub(super) fn extract_selected_headers(
         let location = format!("header:{}", name.to_ascii_lowercase());
         let mut values = Vec::new();
         for header in message.headers() {
-            if header.name().eq_ignore_ascii_case(name)
-                && let Some(value) = coerce_header_value(header, raw, &location, warnings)
+            if header.name().as_str().eq_ignore_ascii_case(name)
+                && let Some(value) = coerce_header_value(&header, raw, &location, warnings)
             {
                 values.push(value);
             }
@@ -155,7 +142,7 @@ fn coerce_header_value(
 ) -> Option<String> {
     match header.value() {
         HeaderValue::Text(_) | HeaderValue::TextList(_) | HeaderValue::Address(_) => {
-            sanitize_header_value(header.value(), location, warnings)
+            sanitize_header_value(Some(header.value()), location, warnings)
         }
         HeaderValue::DateTime(_) | HeaderValue::ContentType(_) | HeaderValue::Received(_) => {
             raw_header_slice(header, raw, location, warnings)
@@ -191,13 +178,22 @@ pub(super) fn extract_mailing_list(
     message: &Message<'_>,
     warnings: &mut Vec<SecurityWarning>,
 ) -> Option<MailingListInfo> {
-    let list_id = sanitize_header_value(message.list_id(), "header:list_id", warnings);
+    let headers = message.headers();
+    let list_id = sanitize_header_value(
+        headers.value(HeaderName::ListId),
+        "header:list_id",
+        warnings,
+    );
     let list_unsubscribe = sanitize_header_value(
-        message.list_unsubscribe(),
+        headers.value(HeaderName::ListUnsubscribe),
         "header:list_unsubscribe",
         warnings,
     );
-    let list_post = sanitize_header_value(message.list_post(), "header:list_post", warnings);
+    let list_post = sanitize_header_value(
+        headers.value(HeaderName::ListPost),
+        "header:list_post",
+        warnings,
+    );
 
     if list_id.is_none() && list_unsubscribe.is_none() && list_post.is_none() {
         return None;
@@ -213,22 +209,18 @@ pub(super) fn extract_mailing_list(
 /// `TextList`, and `Address` variants — mail-parser parses `List-*`
 /// headers as addresses, so we flatten them back to a display string.
 pub(super) fn sanitize_header_value(
-    value: &HeaderValue<'_>,
+    value: Option<HeaderValue<'_>>,
     location: &str,
     warnings: &mut Vec<SecurityWarning>,
 ) -> Option<String> {
-    let raw = match value {
-        HeaderValue::Text(s) => s.as_ref().to_string(),
-        HeaderValue::TextList(list) => list
-            .iter()
-            .map(std::convert::AsRef::as_ref)
-            .collect::<Vec<_>>()
-            .join(", "),
-        HeaderValue::Address(address) => address
-            .iter()
-            .map(|addr| {
-                audit_addr_domain_bidi(addr, location, warnings);
-                format_addr(addr)
+    let raw = match value? {
+        HeaderValue::Text(s) => s.to_string(),
+        HeaderValue::TextList(list) => list.iter().collect::<Vec<_>>().join(", "),
+        HeaderValue::Address(list) => list
+            .mailboxes()
+            .map(|mailbox| {
+                audit_mailbox_domain_bidi(&mailbox, location, warnings);
+                format_mailbox(&mailbox)
             })
             .collect::<Vec<_>>()
             .join(", "),
@@ -266,15 +258,15 @@ fn audit_domain_bidi_prestrip(
     ));
 }
 
-/// Extract the domain from a `mail_parser::Addr` and run the
+/// Extract the domain from a `mail_parser::Mailbox` and run the
 /// pre-strip bidi audit. No-op when the address is missing or has no
 /// `@` separator.
-pub(super) fn audit_addr_domain_bidi(
-    addr: &mail_parser::Addr<'_>,
+pub(super) fn audit_mailbox_domain_bidi(
+    mailbox: &Mailbox<'_>,
     location: &str,
     warnings: &mut Vec<SecurityWarning>,
 ) {
-    let Some(email) = addr.address.as_deref() else {
+    let Some(email) = mailbox.address() else {
         return;
     };
     let Some((_local, domain)) = email.rsplit_once('@') else {
@@ -333,7 +325,7 @@ mod headers_tests {
 
     #[test]
     fn parse_extracts_in_reply_to_header() {
-        // Kills: header_value_first_text -> None (the wholesale stub).
+        // Kills: text_list_first -> None (the wholesale stub).
         let raw = b"From: a@example\r\n\
                     In-Reply-To: <parent-msgid@example>\r\n\
                     \r\n\
@@ -352,7 +344,7 @@ mod headers_tests {
 
     #[test]
     fn parse_extracts_references_header_with_multiple_ids() {
-        // Kills: header_value_all_text -> vec![] (the wholesale stub).
+        // Kills: text_list_all -> vec![] (the wholesale stub).
         let raw = b"From: a@example\r\n\
                     References: <one@example> <two@example> <three@example>\r\n\
                     \r\n\

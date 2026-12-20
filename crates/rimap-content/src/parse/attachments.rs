@@ -1,7 +1,9 @@
 //! Attachment metadata extraction: filenames, content types, magic-byte
 //! sniffing, and inline-disposition detection.
 
-use mail_parser::{Message, MimeHeaders as _, PartType};
+use std::borrow::Cow;
+
+use mail_parser::{Message, MessagePart, PartKind, PartRole};
 
 use crate::output::{AttachmentMeta, SecurityWarning, WarningCode};
 use crate::parse::MAX_HEADER_BYTES;
@@ -9,19 +11,24 @@ use crate::parse::filename::sanitize_attachment_filename;
 use crate::parse::sniff::{content_types_compatible, sniff_content_types};
 use crate::unicode;
 
-/// Walk `message.attachments` and build an `AttachmentMeta` for each,
-/// emitting `ParseMimeTypeMismatch` when magic-byte sniffing disagrees
-/// with the declared Content-Type.
+/// Walk the root message's attachments and build an `AttachmentMeta`
+/// for each, emitting `ParseMimeTypeMismatch` when magic-byte sniffing
+/// disagrees with the declared Content-Type.
+///
+/// The set is RFC 8621 `attachments` plus inline media shown in the body
+/// lists: mail-parser 1.0 drops media shown in both bodies from
+/// `attachments()`, but such a part still carries bytes the agent should
+/// see described and sniffed, as mail-parser 0.11 listed it.
 pub(super) fn extract_attachments(
     message: &Message<'_>,
     warnings: &mut Vec<SecurityWarning>,
 ) -> Vec<AttachmentMeta> {
-    let mut out = Vec::with_capacity(message.attachments.len());
-    for (idx, part_id) in message.attachments.iter().enumerate() {
-        let Some(part) = message.parts.get(*part_id as usize) else {
-            continue;
-        };
-        out.push(build_attachment_meta(part, idx, warnings));
+    let mut out = Vec::new();
+    for part in message.root().parts() {
+        if part.is_attachment() || part.role() == PartRole::MediaBody {
+            let idx = out.len();
+            out.push(build_attachment_meta(&part, idx, warnings));
+        }
     }
     out
 }
@@ -29,17 +36,17 @@ pub(super) fn extract_attachments(
 /// Construct a single `AttachmentMeta` from a part, performing magic-byte
 /// sniffing and sanitizing all extracted strings.
 fn build_attachment_meta(
-    part: &mail_parser::MessagePart<'_>,
+    part: &MessagePart<'_>,
     idx: usize,
     warnings: &mut Vec<SecurityWarning>,
 ) -> AttachmentMeta {
     let declared_ct = match part.content_type() {
-        Some(ct) => content_type_string(ct),
+        Some(ct) => content_type_string(&ct),
         None => "application/octet-stream".to_string(),
     };
 
     let body = part_bytes(part);
-    let sniffed = sniff_content_types(body);
+    let sniffed = sniff_content_types(&body);
     if sniffed.len() > 1 {
         warnings.push(SecurityWarning::at(
             WarningCode::ParseAttachmentPolyglot,
@@ -86,36 +93,41 @@ fn build_attachment_meta(
     AttachmentMeta {
         filename,
         content_type: sanitized_ct,
-        size_bytes: u64::from(part.raw_len()),
+        size_bytes: part.raw().len() as u64,
         content_id,
         is_inline: is_inline(part),
     }
 }
 
-/// Return the decoded byte payload of a part, or an empty slice for
-/// container parts (nested message / multipart).
-fn part_bytes<'a>(part: &'a mail_parser::MessagePart<'_>) -> &'a [u8] {
-    match &part.body {
-        PartType::Text(s) | PartType::Html(s) => s.as_bytes(),
-        PartType::Binary(b) | PartType::InlineBinary(b) => b.as_ref(),
-        PartType::Message(_) | PartType::Multipart(_) => &[],
+/// Return the decoded payload of a part: charset-decoded text for text
+/// and HTML parts, transfer-decoded bytes for binary parts, and an empty
+/// slice for container parts (nested message / multipart).
+fn part_bytes<'m>(part: &MessagePart<'m>) -> Cow<'m, [u8]> {
+    match part.kind() {
+        PartKind::Text | PartKind::Html => match part.text() {
+            Some(Cow::Borrowed(text)) => Cow::Borrowed(text.as_bytes()),
+            Some(Cow::Owned(text)) => Cow::Owned(text.into_bytes()),
+            None => Cow::Borrowed(&[]),
+        },
+        PartKind::Binary | PartKind::InlineBinary => part.decoded(),
+        PartKind::Message(_) | PartKind::Multipart => Cow::Borrowed(&[]),
     }
 }
 
-/// `true` if the part is an inline attachment, using either the
-/// `PartType::InlineBinary` variant or an explicit `Content-Disposition:
-/// inline` header.
-fn is_inline(part: &mail_parser::MessagePart<'_>) -> bool {
-    match &part.body {
-        PartType::InlineBinary(_) => true,
-        PartType::Text(_)
-        | PartType::Html(_)
-        | PartType::Binary(_)
-        | PartType::Message(_)
-        | PartType::Multipart(_) => match part.content_disposition() {
-            Some(cd) => cd.is_inline(),
-            None => false,
-        },
+/// `true` if the part is media shown in the body lists or carries an
+/// explicit `Content-Disposition: inline` header.
+///
+/// mail-parser 0.11 marked body-list media as `InlineBinary`; 1.0 instead
+/// derives `InlineBinary` from the disposition and also marks a
+/// `multipart/related` child without one (a `cid:` target). The body-list
+/// role keeps the 0.11 meaning of the field.
+fn is_inline(part: &MessagePart<'_>) -> bool {
+    if part.role() == PartRole::MediaBody {
+        return true;
+    }
+    match part.content_disposition() {
+        Some(cd) => cd.is_inline(),
+        None => false,
     }
 }
 
@@ -168,5 +180,33 @@ mod attachments_tests {
             inline.is_inline,
             "image/png with Content-Disposition: inline must report is_inline=true, got {inline:?}",
         );
+    }
+
+    /// `multipart/related` with a `cid:` image and no Content-Disposition:
+    /// the image is a related resource, not an inline attachment.
+    #[test]
+    fn related_cid_image_without_disposition_is_not_inline() {
+        let raw = b"From: a@example\r\n\
+                    Content-Type: multipart/related; boundary=\"R\"\r\n\
+                    \r\n\
+                    --R\r\n\
+                    Content-Type: text/html\r\n\
+                    \r\n\
+                    <img src=\"cid:logo\">\r\n\
+                    --R\r\n\
+                    Content-Type: image/png\r\n\
+                    Content-ID: <logo>\r\n\
+                    Content-Transfer-Encoding: base64\r\n\
+                    \r\n\
+                    iVBORw0KGgo=\r\n\
+                    --R--\r\n";
+        let content = parse_message(raw).unwrap();
+        let image = content
+            .meta
+            .attachments
+            .iter()
+            .find(|a| a.content_type.starts_with("image/"))
+            .expect("related image must be listed");
+        assert!(!image.is_inline, "related cid image without CD: {image:?}");
     }
 }

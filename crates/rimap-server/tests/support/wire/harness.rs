@@ -1072,25 +1072,75 @@ allowed_base_dir = "{}"
     /// returned `TempDir` to a variable that outlives those reads.
     /// Callers that only care about the exit status can drop the
     /// tempdir immediately with `let (status, _) = ...`.
+    ///
+    /// A child still running at [`SHUTDOWN_TIMEOUT`] panics with
+    /// [`shutdown_timeout_report`]: the elapsed wait and the server's stderr up
+    /// to that moment, whose timestamps place the stall in a shutdown phase
+    /// (#971). The child is killed when the panic drops it.
     pub async fn shutdown_and_wait(self) -> (std::process::ExitStatus, TempDir) {
         let Self {
             mut child,
             stdin,
             stdout: _,
             next_id: _,
-            stderr_log: _,
+            stderr_log,
             buffered_responses: _,
             poisoned: _,
             first_output_seen: _,
             _tempdir: tempdir,
         } = self;
         drop(stdin);
-        let status = timeout(SHUTDOWN_TIMEOUT, child.wait())
-            .await
-            .expect("clean exit within timeout")
-            .expect("wait");
-        (status, tempdir)
+        let wait_began = Instant::now();
+        let Ok(reaped) = timeout(SHUTDOWN_TIMEOUT, child.wait()).await else {
+            let stderr = read_stderr_for_report(&stderr_log);
+            panic!(
+                "{}",
+                shutdown_timeout_report(wait_began.elapsed(), &stderr, tempdir.path())
+            );
+        };
+        (reaped.expect("wait"), tempdir)
     }
+}
+
+/// Render the [`Harness::shutdown_and_wait`] timeout as a public-safe report:
+/// the budget, the elapsed wait, and the server's captured stderr with the
+/// test's tempdir redacted by [`redact_tempdir`], because CI logs are public
+/// and the tempdir embeds the runner's temp path. Both the raw and the
+/// canonical spelling are redacted, since the server may log either.
+fn shutdown_timeout_report(waited: Duration, stderr: &str, tempdir: &std::path::Path) -> String {
+    let raw = tempdir.display().to_string();
+    let canonical = tempdir
+        .canonicalize()
+        .map_or_else(|_| raw.clone(), |path| path.display().to_string());
+    let redacted = redact_tempdir(stderr, &[&raw, &canonical]);
+    format!(
+        "server did not exit within {SHUTDOWN_TIMEOUT:?} of stdin EOF (waited {waited:?})\n\
+         --- captured stderr (tempdir redacted) ---\n{redacted}"
+    )
+}
+
+/// Read the server's stderr log for a failure report. Decodes lossily so one
+/// non-UTF-8 byte cannot blank the whole log, and names a read failure by its
+/// kind only (no path) so it cannot pass for a server that logged nothing.
+fn read_stderr_for_report(stderr_log: &std::path::Path) -> String {
+    match std::fs::read(stderr_log) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(err) => format!("<stderr log unreadable: {:?}>", err.kind()),
+    }
+}
+
+/// Replace every occurrence of each tempdir spelling with `<tempdir>`, longest
+/// spelling first. On macOS `/var/...` canonicalizes to `/private/var/...`,
+/// which contains the raw form as a suffix, so redacting the shorter spelling
+/// first would leave a `/private` fragment behind.
+fn redact_tempdir(text: &str, spellings: &[&str]) -> String {
+    let mut longest_first = spellings.to_vec();
+    longest_first.sort_by_key(|spelling| std::cmp::Reverse(spelling.len()));
+    longest_first
+        .into_iter()
+        .fold(text.to_owned(), |acc, spelling| {
+            acc.replace(spelling, "<tempdir>")
+        })
 }
 
 /// Lightweight harness variant used by transport-failure regression
@@ -1434,4 +1484,78 @@ mod read_probe_tests {
     /// Stand-in for `REQUEST_TIMEOUT` so these cases assert a literal rather
     /// than restating the constant they would be checking.
     const REQUEST: Duration = Duration::from_secs(2);
+}
+
+#[cfg(test)]
+mod shutdown_report_tests {
+    use super::{
+        Duration, SHUTDOWN_TIMEOUT, read_stderr_for_report, redact_tempdir, shutdown_timeout_report,
+    };
+
+    /// An unreadable log must say so rather than render as a server that
+    /// logged nothing, and a non-UTF-8 byte must not discard the whole log.
+    #[test]
+    fn read_stderr_for_report_names_failures_and_keeps_lossy_text() {
+        let tempdir = tempfile::TempDir::new().expect("tempdir");
+        let missing = tempdir.path().join("absent.log");
+        assert_eq!(
+            read_stderr_for_report(&missing),
+            "<stderr log unreadable: NotFound>"
+        );
+
+        let mixed = tempdir.path().join("mixed.log");
+        std::fs::write(&mixed, b"INFO before \xff after\n").expect("write log");
+        assert_eq!(
+            read_stderr_for_report(&mixed),
+            "INFO before \u{fffd} after\n"
+        );
+    }
+
+    /// The macOS shape the ordering exists for: the raw tempdir is a suffix of
+    /// its canonical form. Passing the raw form first must still redact the
+    /// whole canonical path, not leave a `/private` fragment behind.
+    #[test]
+    fn redact_tempdir_handles_a_raw_path_nested_in_its_canonical_form() {
+        let stderr = "at /private/var/T/.tmpX/a and /var/T/.tmpX/b";
+
+        let redacted = redact_tempdir(stderr, &["/var/T/.tmpX", "/private/var/T/.tmpX"]);
+
+        assert_eq!(redacted, "at <tempdir>/a and <tempdir>/b");
+    }
+
+    /// #971: the timeout report reaches a public CI log, so the tempdir —
+    /// which embeds the runner's home or temp path — must not survive into
+    /// it, while everything else the server wrote must.
+    #[test]
+    fn shutdown_timeout_report_redacts_the_tempdir() {
+        let tempdir = tempfile::TempDir::new().expect("tempdir");
+        let raw = tempdir.path().display().to_string();
+        let canonical = tempdir
+            .path()
+            .canonicalize()
+            .expect("canonicalize tempdir")
+            .display()
+            .to_string();
+        let stderr = format!(
+            "INFO serve finished\nWARN audit at {raw}/audit.jsonl\nWARN again at {canonical}/x\n"
+        );
+
+        let report = shutdown_timeout_report(Duration::from_millis(5_012), &stderr, tempdir.path());
+
+        assert!(!report.contains(&raw), "raw tempdir leaked: {report}");
+        assert!(
+            !report.contains(&canonical),
+            "canonical tempdir leaked: {report}"
+        );
+        // Anchored on the preceding word so a partial redaction such as
+        // `/private<tempdir>` cannot satisfy them.
+        assert!(report.contains("at <tempdir>/audit.jsonl"), "{report}");
+        assert!(report.contains("at <tempdir>/x"), "{report}");
+        assert!(report.contains("INFO serve finished"), "{report}");
+        assert!(
+            report.contains(&format!("{SHUTDOWN_TIMEOUT:?}")),
+            "{report}"
+        );
+        assert!(report.contains("5.012s"), "elapsed wait missing: {report}");
+    }
 }

@@ -1,0 +1,32 @@
+---
+source: crates/rimap-server/src/tools/compose/message_builder.rs
+expression: "normalize(&raw, false)"
+---
+From: <alice@example.com>
+To: "Bob" <bob@example.com>
+Subject: Quarterly planning notes for the operations, finance and engineering
+ review meeting scheduled next week
+Message-ID: <MESSAGE-ID>
+Date: Tue, 14 Nov 2023 22:13:20 +0000
+MIME-Version: 1.0
+Content-Type: multipart/mixed;
+ boundary="BOUNDARY-0"
+
+--BOUNDARY-0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+
+See attached.
+
+--BOUNDARY-0
+Content-Type: application/pdf;
+ name*0="quarterly-planning-notes-for-the-operations-finance-and-engineeri";
+ name*1="ng-review-meeting.pdf"
+Content-Disposition: attachment;
+ filename*0="quarterly-planning-notes-for-the-operations-finance-and-engin";
+ filename*1="eering-review-meeting.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQK
+
+--BOUNDARY-0--

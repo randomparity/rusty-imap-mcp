@@ -31,41 +31,31 @@ pub struct ThreadingHeaders {
 /// is not parseable.
 #[must_use]
 pub fn extract_threading_headers(raw: &[u8]) -> ThreadingHeaders {
-    let Ok(Some(parsed)) = crate::parse::safe_parser::safe_parse(raw) else {
-        // Both Err(ParserPanic) and Ok(None) (clean rejection) collapse
+    let Some(parsed) = crate::parse::safe_parser::parse_within_limits(raw) else {
+        // A panic, a clean rejection and a tripped parser limit collapse
         // to the same default; safe_parse's own tracing::error! line
-        // distinguishes the two for audit consumers.
+        // distinguishes a panic for audit consumers.
         return ThreadingHeaders::default();
     };
 
     let message_id = parsed
         .message_id()
         .map(|id| sanitize_msg_id(id, "header:message_id"));
-    let in_reply_to = match parsed.in_reply_to() {
-        mail_parser::HeaderValue::Text(t) => Some(sanitize_msg_id(t, "header:in_reply_to")),
-        mail_parser::HeaderValue::TextList(_)
-        | mail_parser::HeaderValue::Address(_)
-        | mail_parser::HeaderValue::DateTime(_)
-        | mail_parser::HeaderValue::ContentType(_)
-        | mail_parser::HeaderValue::Received(_)
-        | mail_parser::HeaderValue::Empty => None,
-    };
+    // mail-parser 0.11 exposed a single-identifier In-Reply-To as `Text`
+    // and a multi-identifier one as `TextList`, which this extractor
+    // ignored. 1.0 always yields a `TextList`; the length check keeps the
+    // single-identifier contract.
+    let in_reply_to = parsed
+        .in_reply_to()
+        .filter(|list| list.len() == 1)
+        .and_then(|list| list.first())
+        .map(|id| sanitize_msg_id(id, "header:in_reply_to"));
 
     let mut references = Vec::new();
-    match parsed.references() {
-        mail_parser::HeaderValue::Text(t) => {
-            references.push(sanitize_msg_id(t, "header:references"));
+    if let Some(list) = parsed.references() {
+        for id in list.iter() {
+            references.push(sanitize_msg_id(id, "header:references"));
         }
-        mail_parser::HeaderValue::TextList(list) => {
-            for r in list {
-                references.push(sanitize_msg_id(r, "header:references"));
-            }
-        }
-        mail_parser::HeaderValue::Address(_)
-        | mail_parser::HeaderValue::DateTime(_)
-        | mail_parser::HeaderValue::ContentType(_)
-        | mail_parser::HeaderValue::Received(_)
-        | mail_parser::HeaderValue::Empty => {}
     }
 
     ThreadingHeaders {
@@ -109,6 +99,19 @@ mod tests {
         assert_eq!(h.message_id.as_deref(), Some("root@example.com"));
         assert_eq!(h.in_reply_to.as_deref(), Some("parent@example.com"));
         assert_eq!(h.references, vec!["g1@example.com", "parent@example.com"]);
+    }
+
+    #[test]
+    fn multi_id_in_reply_to_yields_none() {
+        let raw = b"From: a@b\r\n\
+                    In-Reply-To: <one@example.com> <two@example.com>\r\n\
+                    \r\n\
+                    body\r\n";
+        let h = extract_threading_headers(raw);
+        assert_eq!(
+            h.in_reply_to, None,
+            "only a single-id In-Reply-To is reported"
+        );
     }
 
     #[test]

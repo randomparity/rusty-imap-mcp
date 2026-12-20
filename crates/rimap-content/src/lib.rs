@@ -41,13 +41,11 @@ pub use unicode::{
 /// Thin wrapper around `mail_parser` so tool handlers do not need to
 /// depend on `mail_parser` directly just to read one header off a
 /// freshly-built message. Returns `None` when the input is not
-/// parseable or when no `Message-ID` header is present.
+/// parseable, trips a parser limit, or has no `Message-ID` header.
 #[must_use]
 pub fn extract_message_id(raw: &[u8]) -> Option<String> {
-    crate::parse::safe_parser::safe_parse(raw)
-        .ok()
-        .flatten()
-        .and_then(|m| m.message_id().map(ToString::to_string))
+    let message = crate::parse::safe_parser::parse_within_limits(raw)?;
+    message.message_id().map(ToString::to_string)
 }
 
 /// Extract the RFC 2047-decoded `Subject` from raw RFC 5322 bytes via the
@@ -58,13 +56,14 @@ pub fn extract_message_id(raw: &[u8]) -> Option<String> {
 /// characters: a decoded encoded-word can contain bare CR/LF that
 /// `mail_parser` does not neutralize, which would enable header injection
 /// into a re-sent message. Returns `None` when the input is unparsable or
-/// carries no `Subject`.
+/// carries no or a blank `Subject`.
 #[must_use]
 pub fn extract_subject(raw: &[u8]) -> Option<String> {
-    crate::parse::safe_parser::safe_parse(raw)
-        .ok()
-        .flatten()
-        .and_then(|m| m.subject().map(ToString::to_string))
+    let message = crate::parse::safe_parser::parse_within_limits(raw)?;
+    message
+        .subject()
+        .filter(|subject| !subject.is_empty())
+        .map(ToString::to_string)
 }
 
 /// Sanitized outbound HTML plus the warnings raised while stripping it.
@@ -211,6 +210,18 @@ mod extract_message_id_tests {
         assert!(
             id.contains("abc-123@example.com"),
             "expected id to contain abc-123@example.com, got {id:?}",
+        );
+    }
+
+    #[test]
+    fn extract_subject_blank_is_none() {
+        assert_eq!(
+            super::extract_subject(b"From: a@example\r\nSubject:\r\n\r\nbody"),
+            None
+        );
+        assert_eq!(
+            super::extract_subject(b"From: a@example\r\nSubject: hi\r\n\r\nbody").as_deref(),
+            Some("hi"),
         );
     }
 }

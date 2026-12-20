@@ -556,6 +556,10 @@ fn emit_process_end(
         undrained_dispatches,
         drainer_aborted_records,
     );
+    // Brackets the fsync'd write with the `written` line below, so stderr
+    // timestamps separate a stall in this write from one in the drains that
+    // precede it (#971).
+    tracing::info!("writing process_end audit record");
     match audit.log_process_end(process_end) {
         Ok(seq) => tracing::info!(seq = %seq, "process_end audit record written"),
         Err(e) => tracing::error!(error = %e, "failed to write process_end audit record"),
