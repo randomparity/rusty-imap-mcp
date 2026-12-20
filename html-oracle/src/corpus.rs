@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use mail_parser::{MessageParser, MimeHeaders as _};
+use mail_parser::{MessageParser, MessagePart, PartKind};
 use serde::Deserialize;
 
 #[derive(Debug, thiserror::Error)]
@@ -228,12 +228,12 @@ fn extract_html_parts(
     let Some(msg) = MessageParser::default().parse(&bytes) else {
         return Ok(());
     };
-    for (part_no, part) in msg.html_bodies().enumerate() {
+    for (part_no, part) in msg.html_body().enumerate() {
         let charset = part
             .content_type()
             .and_then(|c| c.attribute("charset"))
             .map(|s| s.to_string());
-        let raw = part.contents().to_vec();
+        let raw = part_contents(&part);
         let id = if part_no == 0 {
             id_base.to_string()
         } else {
@@ -247,6 +247,21 @@ fn extract_html_parts(
         });
     }
     Ok(())
+}
+
+/// The bytes production's `bodies.rs` hands to `html::sanitize`: the
+/// charset-decoded text of a text or HTML part, the transfer-decoded bytes
+/// of any other leaf, the raw nested message for `message/rfc822`.
+fn part_contents(part: &MessagePart<'_>) -> Vec<u8> {
+    match part.kind() {
+        PartKind::Text | PartKind::Html => part
+            .text()
+            .map(|text| text.into_owned().into_bytes())
+            .unwrap_or_default(),
+        PartKind::Binary | PartKind::InlineBinary => part.decoded().into_owned(),
+        PartKind::Message(nested) => nested.raw().to_vec(),
+        PartKind::Multipart => Vec::new(),
+    }
 }
 
 #[cfg(test)]
@@ -378,8 +393,8 @@ mod tests {
 
     #[test]
     fn charset_is_carried_and_contents_are_predecoded() {
-        // mail-parser charset-decodes text parts to UTF-8 BEFORE storage, so
-        // `part.contents()` is already UTF-8 and the declared charset is carried
+        // mail-parser charset-decodes text parts to UTF-8 on access, so
+        // `part.text()` is already UTF-8 and the declared charset is carried
         // verbatim. This is faithful to production: `bodies.rs` passes exactly
         // `cow.as_bytes()` (the decoded UTF-8) + the declared charset to
         // `html::sanitize`, so the oracle feeds both engines the same bytes
@@ -397,7 +412,7 @@ mod tests {
             .find(|i| i.id.starts_with("injection/w1252"))
             .unwrap();
         assert_eq!(sample.charset.as_deref(), Some("windows-1252"));
-        // contents() is already decoded to UTF-8 'é' by mail-parser.
+        // text() is already decoded to UTF-8 'é' by mail-parser.
         assert!(
             String::from_utf8_lossy(&sample.raw).contains('é'),
             "raw should be pre-decoded UTF-8: {:?}",

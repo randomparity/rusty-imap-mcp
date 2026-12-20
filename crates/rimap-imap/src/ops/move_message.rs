@@ -239,7 +239,7 @@ mod tests {
 
     #[test]
     fn build_results_is_empty_for_empty_input() {
-        assert!(build_results(&[]).is_empty());
+        assert_eq!(build_results(&[]), [] as [MoveResult; 0]);
     }
 
     #[test]

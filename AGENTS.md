@@ -60,7 +60,7 @@ just fmt-check       # verify formatting without modifying
 just lint            # cargo clippy with -D warnings
 just test-fast       # inner-loop unit tests; skips every container-backed binary + slow proptest
 just test            # full nextest workspace — run before pushing
-just test-msrv       # same as `test` but on the MSRV toolchain (1.88.0)
+just test-msrv       # same as `test` but on the MSRV toolchain (1.98.0)
 just deny            # cargo deny check (advisories, licenses, bans, sources)
 just semver-checks   # public API vs the last vX.Y.Z tag (see RELEASING.md)
 just ci              # full local-CI equivalent — run this before pushing
@@ -283,7 +283,7 @@ Being excluded, the crate is invisible to `cargo fmt --all`,
 oracle over the in-repo fixtures, and a `deny.toml`-scoped `cargo deny` — all
 against `html-oracle`'s own manifest and lockfile, on every PR. `test-msrv` is
 the one gap that stays open, and deliberately: the crate pins
-`rust-version = "1.94.0"`, well above the workspace MSRV.
+`rust-version = "1.100.1"` (the dev toolchain), above the workspace MSRV.
 
 The job is not `paths:`-filtered, because a path-filtered required check never
 reports on PRs that miss those paths and wedges them. Corpus scale stays the
@@ -324,11 +324,14 @@ token, then the pin.
 
 ## Toolchain and MSRV
 
-- **Dev toolchain:** Rust 1.94.0, pinned in `rust-toolchain.toml`. Rustup
+- **Dev toolchain:** Rust 1.100.1, pinned in `rust-toolchain.toml`. Rustup
   auto-installs on `cd`.
-- **MSRV:** Rust 1.88.0, pinned in `[workspace.package] rust-version`. Verified
+- **MSRV:** Rust 1.98.0, pinned in `[workspace.package] rust-version`. Verified
   independently in CI and locally via `just test-msrv`. Never introduce syntax
   or dependencies that break the MSRV build.
+  The floor rises only when a wanted dependency needs it, and the CI job is
+  named `test (MSRV)` without the version, so a raise needs no
+  branch-protection change ([ADR-0034](docs/ADR/0034-msrv-floor-policy.md)).
 - **Edition:** 2024 (workspace-level).
 - **Dependencies:** declared once in the workspace root's
   `[workspace.dependencies]`, inherited by member crates via
@@ -446,16 +449,14 @@ are the ones that trip people up or aren't obvious from the lint set.
   underlying issue — do not `--no-verify`. Do not `--amend` commits that have
   been pushed.
 - **PR workflow:** feature branch -> push -> PR against `main`. `main` requires
-  thirteen status checks today, strict (the branch must be up to date before
+  fourteen status checks, strict (the branch must be up to date before
   merging): `rustfmt`, `clippy`, `check (macOS)`, `test (stable)`,
-  `test (MSRV 1.88.0)`, `cargo-deny`, `zizmor self-check`, `SonarQube`,
+  `test (MSRV)`, `cargo-deny`, `zizmor self-check`, `SonarQube`,
   `mcp-conformance (Node)`, `publish checks`, `tool-schema drift`,
-  `tools-doc drift`, `semver-checks` — fourteen once `html-oracle checks` is
-  added. A separate release workflow triggers on `v*` tags and builds binaries
-  for five platform targets.
-  - `html-oracle checks` landed with #699 but is added to protection as a
-    separate operator action, so the contexts list still reads thirteen until
-    someone does it. Add the **display name** `html-oracle checks`, not the job
+  `tools-doc drift`, `semver-checks`, and `html-oracle checks`. A separate
+  release workflow triggers on `v*` tags and builds binaries for five platform
+  targets.
+  - Protection lists the **display name** `html-oracle checks`, not the job
     key `html-oracle`, which is `nightly-html-oracle.yml`'s check run and would
     never report on a PR.
 - **A CI job outside that list runs without enforcing.** It goes red and the PR

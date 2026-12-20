@@ -56,9 +56,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.94.0) # zizmor: ignore[superfluous-actions]
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.100.1) # zizmor: ignore[superfluous-actions]
         with:
-          toolchain: 1.94.0
+          toolchain: 1.100.1
           components: rustfmt
       - run: cargo fmt --all -- --check
 
@@ -71,9 +71,9 @@ jobs:
           persist-credentials: false
       - name: Install libdbus-1-dev
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.94.0) # zizmor: ignore[superfluous-actions]
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.100.1) # zizmor: ignore[superfluous-actions]
         with:
-          toolchain: 1.94.0
+          toolchain: 1.100.1
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
@@ -81,17 +81,21 @@ jobs:
       # `just ci` chain); keeps the [package.metadata.cargo-machete] blocks
       # honest. Installed from crates.io --locked rather than a third-party
       # action to avoid adding an unpinned supply-chain edge. Version-pinned:
-      # 0.10.1 uses `Path::is_empty`, which is unstable on the pinned 1.94.0
-      # toolchain, so an unpinned install broke this job. 0.9.2 is what the
+      # 0.10.1 uses `Path::is_empty`, which was unstable on the 1.94.0
+      # toolchain pinned at the time, so an unpinned install broke this job. 0.9.2 is what the
       # last green main run used.
       - name: Check for unused direct dependencies
         run: cargo install --locked cargo-machete --version 0.9.2 && cargo machete
       # Enforce the rustls-only invariant: OpenSSL is pinned in Cargo.lock via
       # dbus-secret-service's `vendored` -> `openssl?/vendored` weak edge, but
       # must never enter the build graph. Mirrors `just check-no-openssl`.
+      # grep reads a here-string, not a pipe, so only grep's status decides.
+      # This step runs without pipefail, but under pipefail (as in the just
+      # recipe) a SIGPIPE'd `cargo tree` would flip the result (SC2337).
       - name: Assert OpenSSL stays out of the build graph
         run: |
-          if cargo tree -i openssl-sys --all-features --target all 2>/dev/null | grep -q openssl-sys; then
+          if grep -q openssl-sys \
+              <<<"$(cargo tree -i openssl-sys --all-features --target all 2>/dev/null)"; then
             echo "::error::openssl-sys entered the build graph — rustls-only invariant broken"
             cargo tree -i openssl-sys --all-features --target all
             exit 1
@@ -105,9 +109,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.94.0) # zizmor: ignore[superfluous-actions]
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.100.1) # zizmor: ignore[superfluous-actions]
         with:
-          toolchain: 1.94.0
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           key: macos
@@ -138,9 +142,9 @@ jobs:
           persist-credentials: false
       - name: Install libdbus-1-dev
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.94.0) # zizmor: ignore[superfluous-actions]
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.100.1) # zizmor: ignore[superfluous-actions]
         with:
-          toolchain: 1.94.0
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
       - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
         with:
@@ -199,21 +203,39 @@ jobs:
           RIMAP_REQUIRE_DOCKER: "1"
 
   msrv:
-    name: test (MSRV 1.88.0)
+    name: test (MSRV)
     runs-on: ubuntu-24.04
     # Same reasoning as the `test` job above (#728): bound the job as a backstop
     # for the case where nextest's per-test kill does not land. The MSRV job
     # runs no e2e binaries (no RIMAP_REQUIRE_DOCKER step), so 45 min is enough.
     timeout-minutes: 45
+    # rust-toolchain.toml outranks the `rustup default` the toolchain action
+    # sets, so without this override every cargo step below would build on the
+    # dev toolchain and the job would not test the floor at all.
+    env:
+      RUSTUP_TOOLCHAIN: 1.98.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
       - name: Install libdbus-1-dev
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.88.0) # zizmor: ignore[superfluous-actions]
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.98.0) # zizmor: ignore[superfluous-actions]
         with:
-          toolchain: 1.88.0
+          toolchain: 1.98.0
+      - name: Fail unless the active compiler is the workspace rust-version
+        run: |
+          floor="$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)"
+          active="$(rustc --version)"
+          echo "rust-version=$floor RUSTUP_TOOLCHAIN=$RUSTUP_TOOLCHAIN active=$active"
+          if [ -z "$floor" ] || [ "$floor" != "$RUSTUP_TOOLCHAIN" ]; then
+            echo "::error::RUSTUP_TOOLCHAIN ($RUSTUP_TOOLCHAIN) must equal Cargo.toml rust-version ($floor)"
+            exit 1
+          fi
+          case "$active" in
+            "rustc $floor "*) ;;
+            *) echo "::error::expected rustc $floor, got: $active"; exit 1 ;;
+          esac
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           key: msrv
@@ -234,9 +256,9 @@ jobs:
           persist-credentials: false
       - name: Install libdbus-1-dev
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.94.0) # zizmor: ignore[superfluous-actions]
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.100.1) # zizmor: ignore[superfluous-actions]
         with:
-          toolchain: 1.94.0
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           key: tool-schema-drift
@@ -264,9 +286,9 @@ jobs:
           persist-credentials: false
       - name: Install libdbus-1-dev
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.94.0) # zizmor: ignore[superfluous-actions]
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.100.1) # zizmor: ignore[superfluous-actions]
         with:
-          toolchain: 1.94.0
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           key: tools-doc-drift
@@ -296,9 +318,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.94.0) # zizmor: ignore[superfluous-actions]
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.100.1) # zizmor: ignore[superfluous-actions]
         with:
-          toolchain: 1.94.0
+          toolchain: 1.100.1
       - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
         with:
           tool: just
@@ -373,16 +395,16 @@ jobs:
       # time, and the baseline build needs it just as the branch build does.
       - name: Install libdbus-1-dev
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.94.0) # zizmor: ignore[superfluous-actions]
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.100.1) # zizmor: ignore[superfluous-actions]
         with:
-          toolchain: 1.94.0
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           key: semver-checks
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
         with:
-          tool: just,cargo-semver-checks@0.48.0
+          tool: just,cargo-semver-checks@0.52.0
       - name: Check public API against the last release tag
         run: just semver-checks
 
@@ -473,11 +495,11 @@ jobs:
         with:
           persist-credentials: false
       # Pinned like every other job here, and matching the crate's
-      # `rust-version`. The nightly floats on `stable`; a required gate should
-      # not go red because a new stable landed.
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.94.0) # zizmor: ignore[superfluous-actions]
+      # `rust-version`. The nightly asks for `stable`, but rust-toolchain.toml
+      # outranks that input, so both run on the pinned dev toolchain.
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.100.1) # zizmor: ignore[superfluous-actions]
         with:
-          toolchain: 1.94.0
+          toolchain: 1.100.1
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
@@ -634,9 +656,9 @@ jobs:
           persist-credentials: false
       - name: Install libdbus-1-dev
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.94.0) # zizmor: ignore[superfluous-actions]
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.100.1) # zizmor: ignore[superfluous-actions]
         with:
-          toolchain: 1.94.0
+          toolchain: 1.100.1
           components: llvm-tools-preview
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
@@ -834,9 +856,9 @@ jobs:
       - name: Install libdbus-1-dev
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
 
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.94.0) # zizmor: ignore[superfluous-actions]
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8  # v1 (toolchain: 1.100.1) # zizmor: ignore[superfluous-actions]
         with:
-          toolchain: 1.94.0
+          toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
         with:
           key: mcp-conformance-node

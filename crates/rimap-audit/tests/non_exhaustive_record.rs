@@ -150,7 +150,7 @@ fn record_types_are_built_through_constructors_and_field_assignment() {
     assert_eq!(policy.account, "work");
     assert_eq!(policy.protected_folders[0].source, FolderSource::Discovered);
     assert_eq!(policy.special_use_discovery, SpecialUseDiscovery::Ran);
-    assert!(policy.expunge_folders.is_empty());
+    assert_eq!(policy.expunge_folders, [] as [rimap_audit::FolderEntry; 0]);
 
     // `ResultSummary` is the one type whose constructor is `Default`: every
     // field is `#[serde(default)]`, so there is nothing a `new` would have to

@@ -63,7 +63,7 @@ fn compose_provenance(value: &serde_json::Value) -> ResultSummary {
         .get("meta")
         .and_then(|m| m.get("attachments"))
         .and_then(serde_json::Value::as_array)
-        .map(|arr| {
+        .map_or_default(|arr| {
             let mut out = Vec::with_capacity(arr.len());
             for entry in arr {
                 let filename = string_field(entry, "filename");
@@ -75,8 +75,7 @@ fn compose_provenance(value: &serde_json::Value) -> ResultSummary {
                 }
             }
             out
-        })
-        .unwrap_or_default();
+        });
     let mut summary = ResultSummary::default();
     summary.attachments_sent = attachments;
     summary
@@ -197,7 +196,10 @@ mod tests {
             attachments: vec![],
         };
         let summary = result_provenance(ToolName::CreateDraftHtml, &value_of(meta));
-        assert!(summary.attachments_sent.is_empty());
+        assert_eq!(
+            summary.attachments_sent,
+            [] as [rimap_audit::record::AttachmentProvenance; 0]
+        );
     }
 
     #[test]
@@ -231,7 +233,7 @@ mod tests {
         assert_eq!(summary.artifact_sha256, Some("ab".repeat(32)));
         assert_eq!(summary.artifact_bytes, Some(4096));
         assert_eq!(summary.uids_exported, vec![7, 9]);
-        assert!(summary.uids_failed.is_empty());
+        assert_eq!(summary.uids_failed, [] as [u32; 0]);
     }
 
     #[test]
@@ -288,7 +290,7 @@ mod tests {
         };
         let summary = result_provenance(ToolName::ExportMessages, &value_of(meta));
         assert!(summary.artifact_path.is_none());
-        assert!(summary.uids_exported.is_empty());
+        assert_eq!(summary.uids_exported, [] as [u32; 0]);
         assert_eq!(summary.uids_failed, vec![10, 20]);
     }
 
@@ -308,7 +310,7 @@ mod tests {
         assert_eq!(summary.artifact_path.as_deref(), Some("/srv/dl/doc.pdf"));
         assert_eq!(summary.artifact_sha256, Some("11".repeat(32)));
         assert_eq!(summary.artifact_bytes, Some(1234));
-        assert!(summary.uids_exported.is_empty());
+        assert_eq!(summary.uids_exported, [] as [u32; 0]);
     }
 
     #[test]

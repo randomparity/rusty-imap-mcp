@@ -2,6 +2,6 @@
 # Developers working on this repo will automatically get this toolchain via
 # rustup when they cd into the directory.
 [toolchain]
-channel = "1.94.0"
+channel = "1.100.1"
 components = ["rustfmt", "clippy"]
 profile = "minimal"

@@ -78,6 +78,40 @@ check "publish_outcome: verify build error is fail" "fail" \
 check "publish_outcome: 5xx server error is fail" "fail" \
     "$(publish_outcome 101 'error: failed to get a 200 OK response, got 502 Bad Gateway')"
 
+# A match followed by more output than a pipe buffer holds: a piped `grep -q`
+# exits on the match, the writer takes SIGPIPE, and pipefail turns a matched
+# check into `fail` (issue #967, shellcheck SC2337).
+long_tail="$(printf 'x%.0s' {1..200000})"
+check "publish_outcome: already-exists before long output is skip" "skip" \
+    "$(publish_outcome 101 "error: crate version 0.1.0 already exists
+${long_tail}")"
+check "publish_outcome: 429 before long output is retry" "retry" \
+    "$(publish_outcome 101 "status 429 Too Many Requests
+${long_tail}")"
+
+# --- index_has_version (issue #967) -------------------------------------------
+# Stub curl so the sparse-index lookup runs offline; the stub's exit status
+# stands in for a failed fetch.
+stub_index_body='{"name":"rimap-core","vers":"0.1.0"}
+{"name":"rimap-core","vers":"0.2.0"}'
+stub_curl_rc=0
+# shellcheck disable=SC2317,SC2329  # called by index_has_version, which shadows the curl binary
+curl() {
+    printf '%s\n' "$stub_index_body"
+    return "$stub_curl_rc"
+}
+expect_ok "index_has_version finds a listed version" index_has_version "rimap-core" "0.2.0"
+expect_fail "index_has_version rejects an unlisted version" \
+    index_has_version "rimap-core" "0.3.0"
+stub_index_body="${stub_index_body}
+${long_tail}"
+expect_ok "index_has_version finds a version listed before long output" \
+    index_has_version "rimap-core" "0.1.0"
+stub_curl_rc=22
+expect_fail "index_has_version treats a failed fetch as absent" \
+    index_has_version "rimap-core" "0.2.0"
+unset -f curl
+
 # --- version_ok_to_publish --------------------------------------------------
 expect_ok "version_ok_to_publish allows a clean version in real mode" \
     version_ok_to_publish "0.1.0" "real"

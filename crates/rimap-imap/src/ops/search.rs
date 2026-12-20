@@ -71,7 +71,7 @@ fn sorted_uids(raw: std::collections::HashSet<u32>) -> Vec<Uid> {
 /// root message with no parent and no replies yet); callers add that
 /// UID separately.
 ///
-/// No IMAP THREAD extension (RFC 5256) is used: `async-imap` 0.11 has
+/// No IMAP THREAD extension (RFC 5256) is used: `async-imap` (through 0.12.0) has
 /// no client support for parsing a `* THREAD` untagged response, so
 /// this is a Message-ID chain-walk within `folder` only, built from a
 /// single `SEARCH` command with nested `OR` clauses.
@@ -312,7 +312,10 @@ mod tests {
 
     #[test]
     fn sorted_uids_empty_set_yields_empty_vec() {
-        assert!(sorted_uids(std::collections::HashSet::new()).is_empty());
+        assert_eq!(
+            sorted_uids(std::collections::HashSet::new()),
+            [] as [crate::types::Uid; 0]
+        );
     }
 
     #[test]

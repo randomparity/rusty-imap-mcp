@@ -5,7 +5,7 @@
 
 set shell := ["bash", "-uc"]
 set positional-arguments
-MSRV := "1.88.0"
+MSRV := "1.98.0"
 
 # cargo-nextest version floor, stated once and enforced by `setup` below.
 # 0.9.95 is the first release supporting the leak-timeout table form
@@ -15,6 +15,10 @@ MSRV := "1.88.0"
 # (0.9.89+, #625/#637). An older nextest hits a bare config-parse error on
 # either table form with no hint that upgrading nextest is the fix (#639).
 NEXTEST_MIN := "0.9.95"
+
+# cargo-semver-checks version, matching the CI `semver-checks` job. 0.50.0 is
+# the first release that reads the rustdoc JSON v61 format of Rust 1.100.
+SEMVER_CHECKS_VERSION := "0.52.0"
 
 # Default: print available targets.
 default:
@@ -161,15 +165,27 @@ setup:
     # the version floor. `head -1`: `cargo nextest --version` prints five
     # lines (release/commit-hash/commit-date/host besides the version line);
     # without it awk emits $2 of every line instead of just the version.
-    nextest_ver="$(cargo nextest --version 2>/dev/null | head -1 | awk '{print $2}')"
+    # Guarded so a missing tool yields an empty version (and the install path)
+    # instead of aborting the recipe under `set -o pipefail`.
+    if ! nextest_ver="$(cargo nextest --version 2>/dev/null | head -1 | awk '{print $2}')"; then
+        nextest_ver=""
+    fi
     if [ -z "$nextest_ver" ] || ! printf '%s\n%s\n' "{{NEXTEST_MIN}}" "$nextest_ver" | sort -V -C; then
         echo "installing/upgrading cargo-nextest to >= {{NEXTEST_MIN}} (have: ${nextest_ver:-none})"
         cargo install --locked cargo-nextest
     fi
     cargo msrv --version >/dev/null 2>&1 || cargo install --locked cargo-msrv
     # Pinned to the version the CI `semver-checks` job installs, so a local
-    # `just ci` and the gate agree on which lints are in force.
-    cargo semver-checks --version >/dev/null 2>&1 || cargo install --locked cargo-semver-checks --version 0.48.0
+    # `just ci` and the gate agree on which lints are in force. Reinstalls on
+    # any other version: an older one cannot read the pinned toolchain's
+    # rustdoc JSON.
+    if ! semver_checks_ver="$(cargo semver-checks --version 2>/dev/null | awk '{print $2}')"; then
+        semver_checks_ver=""
+    fi
+    if [ "$semver_checks_ver" != "{{SEMVER_CHECKS_VERSION}}" ]; then
+        echo "installing cargo-semver-checks {{SEMVER_CHECKS_VERSION}} (have: ${semver_checks_ver:-none})"
+        cargo install --locked --force cargo-semver-checks --version {{SEMVER_CHECKS_VERSION}}
+    fi
     # Optional, warn only.
     cargo mutants --version >/dev/null 2>&1 || echo "warn: cargo-mutants not installed (optional)"
     # Install pre-commit hooks.
@@ -279,7 +295,7 @@ test-fast *args:
         -E "not (${containers} | binary(proptest_html_lookalike))" "$@"
 
 # Verify the MSRV toolchain still builds and tests the workspace. --profile
-# ci matches CI's "test (MSRV 1.88.0)" job (#625).
+# ci matches CI's "test (MSRV)" job (#625).
 test-msrv:
     cargo +{{MSRV}} check --workspace --all-targets --all-features --locked
     cargo +{{MSRV}} nextest run --workspace --locked --no-tests=pass --profile ci
@@ -340,7 +356,10 @@ machete:
 check-no-openssl:
     #!/usr/bin/env bash
     set -euo pipefail
-    if cargo tree -i openssl-sys --all-features --target all 2>/dev/null | grep -q openssl-sys; then
+    # A here-string, not a pipe: under pipefail, `cargo tree | grep -q` fails
+    # when cargo takes SIGPIPE after grep matched (shellcheck SC2337).
+    if grep -q openssl-sys \
+        <<<"$(cargo tree -i openssl-sys --all-features --target all 2>/dev/null)"; then
         echo "::error::openssl-sys entered the build graph — rustls-only invariant broken"
         cargo tree -i openssl-sys --all-features --target all
         exit 1

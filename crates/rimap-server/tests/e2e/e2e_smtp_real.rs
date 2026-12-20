@@ -24,7 +24,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use mail_parser::{MessageParser, PartType};
+use mail_parser::{AddressList, MessageParser, PartKind};
 use rimap_audit::{AuditOptions, AuditWriter, Seq};
 use rimap_authz::DispatchGuard;
 use rimap_authz::breaker::{BreakerConfig, CircuitBreaker, SystemClock};
@@ -256,7 +256,7 @@ async fn seed_forward_source(server: &ImapMcpServer, subject: &str, body: &str) 
     newest_uid(&search_folder(server, "INBOX", subject).await).expect("seeded message has a UID")
 }
 
-fn first_address<'a>(header: Option<&'a mail_parser::Address<'a>>) -> &'a str {
+fn first_address(header: Option<AddressList<'_>>) -> &str {
     header
         .expect("address header present")
         .first()
@@ -265,16 +265,18 @@ fn first_address<'a>(header: Option<&'a mail_parser::Address<'a>>) -> &'a str {
         .expect("address value")
 }
 
-/// Whether any text part of `msg` — including inside a nested `message/rfc822`
-/// part — contains `needle`.
+/// Whether any text part of `msg` — including inside a nested
+/// `message/rfc822` part — contains `needle`. `mail_parser` numbers the
+/// parts of a decoded nested message alongside the outer ones, so
+/// `Message::parts` reaches a forward's original without recursion.
 fn message_body_contains(msg: &mail_parser::Message<'_>, needle: &str) -> bool {
-    msg.parts.iter().any(|p| match &p.body {
-        PartType::Text(t) => t.contains(needle),
-        PartType::Message(nested) => message_body_contains(nested, needle),
-        PartType::Html(_)
-        | PartType::Binary(_)
-        | PartType::InlineBinary(_)
-        | PartType::Multipart(_) => false,
+    msg.parts().any(|part| match part.kind() {
+        PartKind::Text => part.text().is_some_and(|text| text.contains(needle)),
+        PartKind::Html
+        | PartKind::Binary
+        | PartKind::InlineBinary
+        | PartKind::Multipart
+        | PartKind::Message(_) => false,
     })
 }
 
@@ -365,7 +367,7 @@ async fn send_email_real_socket_delivers_multipart_and_copies() {
     let parsed = MessageParser::new().parse(&raw).expect("parse delivered");
     assert_eq!(parsed.subject().expect("subject"), subject);
     assert!(
-        parsed.attachment_count() >= 1,
+        parsed.attachments().len() >= 1,
         "attachment did not survive delivery",
     );
 
@@ -378,8 +380,8 @@ async fn send_email_real_socket_delivers_multipart_and_copies() {
     let to_addrs: Vec<&str> = parsed
         .to()
         .into_iter()
-        .flat_map(|a| a.iter())
-        .filter_map(|addr| addr.address())
+        .flat_map(|list| list.mailboxes())
+        .filter_map(|mailbox| mailbox.address())
         .collect();
     assert_eq!(
         to_addrs,
@@ -389,8 +391,8 @@ async fn send_email_real_socket_delivers_multipart_and_copies() {
     let cc_has_blind = parsed
         .cc()
         .into_iter()
-        .flat_map(|a| a.iter())
-        .filter_map(|addr| addr.address())
+        .flat_map(|list| list.mailboxes())
+        .filter_map(|mailbox| mailbox.address())
         .any(|addr| addr == "blind@secret.example");
     assert!(!cc_has_blind, "blind recipient leaked into the Cc header");
 

@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use scraper::{Html, Selector};
+use scraper::{ElementRef, Html, Selector};
 
 use crate::html::MAX_ANCHOR_TEXT_SCAN;
 use crate::html::MAX_MISMATCH_HITS;
@@ -78,6 +78,41 @@ pub(super) fn count_img_with_src(document: &Html) -> usize {
         .count()
 }
 
+/// Collect an anchor's text, capped at [`MAX_ANCHOR_TEXT_SCAN`] bytes on a
+/// grapheme boundary.
+fn anchor_text(anchor: ElementRef<'_>) -> String {
+    let mut text: String = anchor.text().collect::<Vec<&str>>().join(" ");
+    // cargo-mutants: known-equivalent — `> with >=` here is observably
+    // identical. At `text.len() == MAX_ANCHOR_TEXT_SCAN`,
+    // `truncate_graphemes_in_place` is a no-op (its internal
+    // `grapheme_cut` returns `s.len()` and `String::truncate` does
+    // nothing when `new_len == len`), so the only case the operators
+    // differ on produces no mutation in `text`.
+    if text.len() > MAX_ANCHOR_TEXT_SCAN {
+        truncate_graphemes_in_place(&mut text, MAX_ANCHOR_TEXT_SCAN);
+    }
+    text
+}
+
+/// The copy of anchor text handed to linkify: Unicode whitespace and square
+/// brackets become U+0020.
+///
+/// linkify counts some whitespace (U+00A0 since 0.12, U+3000) as the start of
+/// a scheme-less domain, which hides the domain or welds the preceding word
+/// onto it. Since 0.12 it also keeps a `[...]` group in the host
+/// (`paypal.com[1]`, `[::1]paypal.com`), which then has no registrable domain.
+fn link_scan_view(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_whitespace() || c == '[' || c == ']' {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
 /// Walk every `<a href>` and report cases where a URL-looking token in
 /// the anchor text resolves to a different registrable domain than the
 /// `href` attribute.
@@ -97,45 +132,28 @@ pub(super) fn detect_mismatches(
         let Some(href) = anchor.value().attr("href") else {
             continue;
         };
+        let text = anchor_text(anchor);
+        let scan = link_scan_view(&text);
         let Some(href_domain) = extract_registrable_domain(href) else {
-            let mut text: String = anchor.text().collect::<Vec<&str>>().join(" ");
-            // cargo-mutants: known-equivalent — `> with >=` here is
-            // observably identical. At `text.len() == MAX_ANCHOR_TEXT_SCAN`,
-            // `truncate_graphemes_in_place` is a no-op (its internal
-            // `grapheme_cut` returns `s.len()` and `String::truncate`
-            // does nothing when `new_len == len`), so the only case the
-            // operators differ on produces no mutation in `text`.
-            if text.len() > MAX_ANCHOR_TEXT_SCAN {
-                truncate_graphemes_in_place(&mut text, MAX_ANCHOR_TEXT_SCAN);
-            }
             let has_url_text = finder
-                .links(&text)
+                .links(&scan)
                 .any(|l| l.kind() == &linkify::LinkKind::Url);
             if has_url_text {
                 unparsable_hrefs.push((href.to_string(), text.trim().to_string()));
             }
             continue;
         };
-        let mut text: String = anchor.text().collect::<Vec<&str>>().join(" ");
-        // cargo-mutants: known-equivalent — `> with >=` is observably
-        // identical here for the same reason as the unparsable-branch
-        // truncation above: `truncate_graphemes_in_place` is a no-op at
-        // `text.len() == MAX_ANCHOR_TEXT_SCAN`.
-        if text.len() > MAX_ANCHOR_TEXT_SCAN {
-            truncate_graphemes_in_place(&mut text, MAX_ANCHOR_TEXT_SCAN);
-        }
-        let mut link_iter = finder
-            .links(&text)
-            .filter(|l| l.kind() == &linkify::LinkKind::Url);
-        let Some(link) = link_iter.next() else {
+        // Any text URL may name the spoofed domain: an earlier one can match
+        // the href or lack a registrable domain (a single-label host). The
+        // anchor records at most one hit, for the first differing domain.
+        let Some(text_domain) = finder
+            .links(&scan)
+            .filter(|l| l.kind() == &linkify::LinkKind::Url)
+            .filter_map(|l| extract_registrable_domain(l.as_str()))
+            .find(|domain| !domain.eq_ignore_ascii_case(&href_domain))
+        else {
             continue;
         };
-        let Some(text_domain) = extract_registrable_domain(link.as_str()) else {
-            continue;
-        };
-        if text_domain.eq_ignore_ascii_case(&href_domain) {
-            continue;
-        }
         if hits.len() < MAX_MISMATCH_HITS {
             hits.push(MismatchHit {
                 text_domain,
@@ -292,5 +310,116 @@ mod mismatch_tests {
             hits.len(),
         );
         assert_eq!(overflow, 2, "overflow must count the post-cap mismatches");
+    }
+
+    /// `(text_domain, href_domain)` hits or `(href, text)` unparsable entries.
+    type Pairs = Vec<(String, String)>;
+
+    /// Run `detect_mismatches` over one anchor and return its hits plus the
+    /// unparsable-href list.
+    fn scan_anchor(href: &str, text: &str) -> (Pairs, Pairs) {
+        let document = Html::parse_document(&format!(
+            "<html><body><a href=\"{href}\">{text}</a></body></html>",
+        ));
+        let (hits, _overflow, unparsable) = detect_mismatches(&document);
+        let pairs = hits
+            .into_iter()
+            .map(|hit| (hit.text_domain, hit.href_domain))
+            .collect();
+        (pairs, unparsable)
+    }
+
+    fn paypal_vs_evil() -> Pairs {
+        vec![("paypal.com".to_string(), "evil.example".to_string())]
+    }
+
+    #[test]
+    fn detect_mismatches_reports_schemeless_domain_after_nbsp() {
+        let (hits, _) = scan_anchor("https://evil.example", "&nbsp;paypal.com");
+        assert_eq!(hits, paypal_vs_evil());
+    }
+
+    #[test]
+    fn detect_mismatches_reports_url_followed_by_nbsp() {
+        let (hits, _) = scan_anchor("https://evil.example", "https://paypal.com&nbsp;more");
+        assert_eq!(hits, paypal_vs_evil());
+    }
+
+    #[test]
+    fn detect_mismatches_reports_schemeless_domain_after_word_and_nbsp() {
+        let (hits, _) = scan_anchor("https://evil.example", "Visit&nbsp;paypal.com");
+        assert_eq!(hits, paypal_vs_evil());
+    }
+
+    #[test]
+    fn detect_mismatches_reports_schemeless_domain_after_ideographic_space() {
+        let (hits, _) = scan_anchor("https://evil.example", "Visit\u{3000}paypal.com");
+        assert_eq!(hits, paypal_vs_evil());
+    }
+
+    #[test]
+    fn detect_mismatches_checks_url_after_unregistrable_url() {
+        let (hits, _) = scan_anchor(
+            "https://evil.example",
+            "http://localhost/ https://paypal.com",
+        );
+        assert_eq!(hits, paypal_vs_evil());
+    }
+
+    #[test]
+    fn detect_mismatches_checks_url_after_matching_url() {
+        let (hits, _) = scan_anchor(
+            "https://evil.example/",
+            "https://evil.example https://paypal.com",
+        );
+        assert_eq!(hits, paypal_vs_evil());
+    }
+
+    #[test]
+    fn detect_mismatches_ignores_anchor_whose_urls_all_match_href() {
+        let (hits, _) = scan_anchor(
+            "https://evil.example/",
+            "https://evil.example https://EVIL.example/login",
+        );
+        assert_eq!(hits, Vec::new());
+    }
+
+    #[test]
+    fn detect_mismatches_reports_one_hit_naming_first_differing_domain() {
+        let (hits, _) = scan_anchor(
+            "https://evil.example/",
+            "https://paypal.com https://bank.example",
+        );
+        assert_eq!(hits, paypal_vs_evil());
+    }
+
+    #[test]
+    fn detect_mismatches_checks_url_after_bracketed_ipv6_url() {
+        let (hits, _) = scan_anchor("https://evil.example", "http://[::1]/ https://paypal.com");
+        assert_eq!(hits, paypal_vs_evil());
+    }
+
+    #[test]
+    fn detect_mismatches_reports_domain_glued_to_bracket_group() {
+        for text in [
+            "https://paypal.com[1]/login",
+            "paypal.com[::1]",
+            "https://[::1]paypal.com",
+        ] {
+            let (hits, _) = scan_anchor("https://evil.example", text);
+            assert_eq!(hits, paypal_vs_evil(), "anchor text {text:?}");
+        }
+    }
+
+    #[test]
+    fn detect_mismatches_ipv6_only_text_under_unparsable_href_is_not_url_text() {
+        let (_, unparsable) = scan_anchor("https://noserver/path", "http://[2001:db8::1]/");
+        assert_eq!(unparsable, Vec::new());
+    }
+
+    #[test]
+    fn detect_mismatches_flags_nbsp_domain_text_under_unparsable_href() {
+        let (_, unparsable) = scan_anchor("https://noserver/path", "&nbsp;paypal.com");
+        assert_eq!(unparsable.len(), 1, "got {unparsable:?}");
     }
 }

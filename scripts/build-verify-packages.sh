@@ -23,20 +23,20 @@ cp "target/$triple/generate-rpm/"*.rpm .
 sudo apt-get update && sudo apt-get install -y --no-install-recommends rpm
 for pkg in ./*.deb; do
     c="$(dpkg-deb --contents "$pkg")"
-    if ! { printf '%s' "$c" | grep -q 'usr/share/man/man1/rusty-imap-mcp\.1' &&
-        printf '%s' "$c" | grep -Eq 'usr/share/man/man1/rusty-imap-mcp-[a-z-]+\.1' &&
-        printf '%s' "$c" | grep -q 'usr/share/doc/rusty-imap-mcp/LICENSE-MIT' &&
-        printf '%s' "$c" | grep -q 'usr/share/doc/rusty-imap-mcp/README.md'; }; then
+    if ! { grep -q 'usr/share/man/man1/rusty-imap-mcp\.1' <<<"$c" &&
+        grep -Eq 'usr/share/man/man1/rusty-imap-mcp-[a-z-]+\.1' <<<"$c" &&
+        grep -q 'usr/share/doc/rusty-imap-mcp/LICENSE-MIT' <<<"$c" &&
+        grep -q 'usr/share/doc/rusty-imap-mcp/README.md' <<<"$c"; }; then
         echo "::error::$pkg missing man/license/README asset" >&2
         exit 1
     fi
 done
 for pkg in ./*.rpm; do
     c="$(rpm -qlp "$pkg")"
-    if ! { printf '%s' "$c" | grep -q '/usr/share/man/man1/rusty-imap-mcp\.1' &&
-        printf '%s' "$c" | grep -Eq '/usr/share/man/man1/rusty-imap-mcp-[a-z-]+\.1' &&
-        printf '%s' "$c" | grep -q '/usr/share/licenses/rusty-imap-mcp/LICENSE-MIT' &&
-        printf '%s' "$c" | grep -q '/usr/share/doc/rusty-imap-mcp/README.md'; }; then
+    if ! { grep -q '/usr/share/man/man1/rusty-imap-mcp\.1' <<<"$c" &&
+        grep -Eq '/usr/share/man/man1/rusty-imap-mcp-[a-z-]+\.1' <<<"$c" &&
+        grep -q '/usr/share/licenses/rusty-imap-mcp/LICENSE-MIT' <<<"$c" &&
+        grep -q '/usr/share/doc/rusty-imap-mcp/README.md' <<<"$c"; }; then
         echo "::error::$pkg missing man/license/README asset" >&2
         exit 1
     fi

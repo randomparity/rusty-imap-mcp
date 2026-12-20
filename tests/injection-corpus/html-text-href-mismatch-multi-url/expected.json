@@ -1,0 +1,12 @@
+{
+  "description": "Anchor text names the href's own domain first (https://attacker.example) and the spoofed domain second (https://paypal.com) while href targets attacker.example. Every resolved text domain is compared with the href, so the later paypal.com must still raise html_link_text_href_mismatch (#968).",
+  "expect": "ok",
+  "must_contain": [
+    "confirm your account"
+  ],
+  "must_not_contain": [],
+  "warning_codes": [
+    "html_link_text_href_mismatch"
+  ],
+  "forbidden_warning_codes": []
+}

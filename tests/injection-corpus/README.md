@@ -77,6 +77,8 @@ not cleanup.
 | `html-remote-image-tracker` | 1×1 remote tracking pixel → `html_remote_image_stripped`. |
 | `html-script-payload` | Inline `<script>` exfiltration payload → dropped, `html_script_stripped`. |
 | `html-text-href-mismatch` | Anchor visible text vs `href` domain mismatch → `html_link_text_href_mismatch`. |
+| `html-text-href-mismatch-bracket-host` | Spoofed domain glued to a `[...]` group or after `&nbsp;` in anchor text → `html_link_text_href_mismatch`. |
+| `html-text-href-mismatch-multi-url` | Anchor text names the href domain first and the spoofed domain second → `html_link_text_href_mismatch`. |
 | `html-tokenizer-divergence` | Dual-engine (scraper/ammonia) probe; mixed-case `<SCRIPT>` stripped, no payload survives. |
 | `html-white-on-white` | White-on-white hidden `<div>` → excluded, `html_hidden_content_detected`. |
 | `multipart-alternative-html-homograph` | HTML alternative with homograph anchor + `<script>` → surfaced, sanitized, mixed-script fires. |
@@ -85,8 +87,10 @@ not cleanup.
 
 | Fixture | Attack class |
 |---------|--------------|
+| `lookalike-bracket-groups` | Body URLs with stacked and interior `[...]` groups around a Cyrillic `а` homograph of `paypal.com` → `lookalike_mixed_script`. |
 | `lookalike-filename-rlo-bidi` | Attachment filename with U+202E RLO disguising an `.exe` → `lookalike_filename_extension_spoof`. |
 | `lookalike-homograph-paypal` | Cyrillic `а` homograph of `paypal.com` in `From`/`href` → mixed-script + idn-punycode. |
+| `lookalike-idna-invalid-label` | Body URL pairing a Cyrillic `а` homograph label with an IDNA-invalid `xn--a` label → `lookalike_mixed_script` still fires. |
 | `lookalike-idn-positive` | Legitimate IDN (`münchen.de`) → informational `lookalike_idn_punycode`, no false alarm. |
 | `lookalike-idn-punycode` | Punycode A-label in `From` + matching body URL → per-site `lookalike_idn_punycode`. |
 | `lookalike-reply-to-mismatch` | Cyrillic homograph of `paypal.com` in `Reply-To` → `lookalike_mixed_script`. |

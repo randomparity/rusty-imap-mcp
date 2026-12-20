@@ -2,7 +2,7 @@
 name = "rusty-imap-mcp-html-oracle"
 version = "0.0.0"
 edition = "2024"
-rust-version = "1.94.0"
+rust-version = "1.100.1"
 publish = false
 license = "MIT OR Apache-2.0"
 description = "Differential HTML→text sanitizer oracle for rusty-imap-mcp."
@@ -19,7 +19,7 @@ lol_html = "3"
 # byte-identically (incl. legacy semicolon-less names + longest-prefix).
 # lol_html still does the tokenization; scraper only decodes isolated text.
 scraper = { version = "0.29", default-features = false }
-mail-parser = "0.11"
+mail-parser = "1.0"
 url = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

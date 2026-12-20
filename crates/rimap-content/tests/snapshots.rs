@@ -126,6 +126,16 @@ fn snapshot_html_text_href_mismatch() {
 }
 
 #[test]
+fn snapshot_html_text_href_mismatch_bracket_host() {
+    snapshot_one("html-text-href-mismatch-bracket-host");
+}
+
+#[test]
+fn snapshot_html_text_href_mismatch_multi_url() {
+    snapshot_one("html-text-href-mismatch-multi-url");
+}
+
+#[test]
 fn snapshot_html_remote_image_tracker() {
     snapshot_one("html-remote-image-tracker");
 }
@@ -173,6 +183,16 @@ fn snapshot_html_anchor_unparsable_href() {
 #[test]
 fn snapshot_lookalike_reply_to_mismatch() {
     snapshot_one("lookalike-reply-to-mismatch");
+}
+
+#[test]
+fn snapshot_lookalike_bracket_groups() {
+    snapshot_one("lookalike-bracket-groups");
+}
+
+#[test]
+fn snapshot_lookalike_idna_invalid_label() {
+    snapshot_one("lookalike-idna-invalid-label");
 }
 
 #[test]

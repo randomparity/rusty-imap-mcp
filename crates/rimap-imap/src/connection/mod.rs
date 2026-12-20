@@ -38,6 +38,7 @@ mod dispatch;
 mod handshake;
 mod login;
 
+pub(crate) use dispatch::{Idempotency, contain_parser_panic};
 pub(crate) use handshake::{starttls_upgrade, tls_handshake};
 
 // `ImapEncryption` is owned by `rimap-core` and shared with `rimap-config`,
@@ -771,10 +772,17 @@ impl Connection {
         // shutdown — leaves the guard to write the record.
         let mut emit_guard = AuthEmitGuard::new(self, &bundle, &progress);
 
-        let outcome = self
-            .connect_with_bundle(&bundle, &progress)
-            .await
-            .map_err(|err| enrich_tls_handshake_error(err, &bundle, cfg.pinned_fingerprint));
+        // A parser panic inside the connect (greeting, CAPABILITY, LOGIN
+        // reply) becomes an ordinary `ParserPanic` outcome here, before the
+        // emit below, so the auth record names it rather than a cut connect
+        // (#951). The connect changes no server state, so it is read-only.
+        let outcome = dispatch::contain_parser_panic(
+            "connect",
+            Idempotency::ReadOnly,
+            self.connect_with_bundle(&bundle, &progress),
+        )
+        .await
+        .map_err(|err| enrich_tls_handshake_error(err, &bundle, cfg.pinned_fingerprint));
 
         let ctx = self.auth_context(&bundle, &progress);
 

@@ -1,0 +1,12 @@
+{
+  "description": "Plain-text body URL whose host pairs a Cyrillic 'а' homograph label of paypal.com with an IDNA-invalid trailing label (xn--a). The invalid label no longer hides the host: the remaining labels are converted one by one, so lookalike_mixed_script still fires (#984).",
+  "expect": "ok",
+  "must_contain": [
+    "review your account"
+  ],
+  "must_not_contain": [],
+  "warning_codes": [
+    "lookalike_mixed_script"
+  ],
+  "forbidden_warning_codes": []
+}

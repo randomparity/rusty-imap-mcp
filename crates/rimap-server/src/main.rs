@@ -556,6 +556,10 @@ fn emit_process_end(
         undrained_dispatches,
         drainer_aborted_records,
     );
+    // Brackets the fsync'd write with the `written` line below, so stderr
+    // timestamps separate a stall in this write from one in the drains that
+    // precede it (#971).
+    tracing::info!("writing process_end audit record");
     match audit.log_process_end(process_end) {
         Ok(seq) => tracing::info!(seq = %seq, "process_end audit record written"),
         Err(e) => tracing::error!(error = %e, "failed to write process_end audit record"),
@@ -851,10 +855,7 @@ fn resolve_download_dir_multi(
 /// so it complies with the `test-support` convention.
 #[cfg(feature = "test-support")]
 fn maybe_arm_audit_write_failure(audit: &rimap_audit::AuditWriter) {
-    if std::env::var("RIMAP_TEST_FORCE_NEXT_AUDIT_WRITE_FAILURE")
-        .map(|v| v == "1")
-        .unwrap_or(false)
-    {
+    if std::env::var("RIMAP_TEST_FORCE_NEXT_AUDIT_WRITE_FAILURE").is_ok_and(|v| v == "1") {
         audit.force_next_write_failure();
     }
 }

@@ -1,0 +1,40 @@
+---
+source: crates/rimap-content/tests/snapshots.rs
+expression: value
+---
+{
+  "meta": {
+    "attachments": [],
+    "body_truncated": false,
+    "cc": [],
+    "date": null,
+    "from": "sender@example.com",
+    "in_reply_to": null,
+    "mailing_list": null,
+    "message_id": null,
+    "original_size_bytes": 236,
+    "references": [],
+    "reply_to": null,
+    "subject": "Account notice",
+    "to": [
+      "victim@example.com"
+    ]
+  },
+  "security_warnings": [
+    {
+      "code": "lookalike_mixed_script",
+      "detail": "domain=xn--pypal-4ve.com.�,unicode=pаypal.com.�",
+      "location": "body:text"
+    },
+    {
+      "code": "lookalike_idn_punycode",
+      "detail": "domain=xn--pypal-4ve.com.�,ulabel=pаypal.com.�",
+      "location": "body:text"
+    }
+  ],
+  "untrusted": {
+    "alternate_parts": [],
+    "body_html": null,
+    "body_text": "Please review your account at https://pаypal.com.xn--a/a today.\n"
+  }
+}

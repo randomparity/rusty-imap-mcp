@@ -873,9 +873,6 @@ encryption = "mutual-tls"
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "tests")]
 mod imap_encryption_tests {
-    use serde::Deserialize as _;
-    use serde::Serialize as _;
-
     use super::*;
 
     #[test]
@@ -956,7 +953,7 @@ mod tests {
                 s.protected_folders,
             );
         }
-        assert!(s.expunge_folders.is_empty());
+        assert_eq!(s.expunge_folders, [] as [String; 0]);
         assert!(s.tools.is_empty());
     }
 

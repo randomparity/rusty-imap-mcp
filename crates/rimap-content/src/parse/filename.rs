@@ -4,11 +4,9 @@
 //! `attachments::build_attachment_meta` and reused by the crate's
 //! filename-hardening tests.
 
-use mail_parser::MimeHeaders;
-
 use crate::output::{SecurityWarning, WarningCode};
 use crate::parse::MAX_HEADER_BYTES;
-use crate::parse::safe_parser::safe_parse;
+use crate::parse::safe_parser::{PARSER_MAX_PARAMS, enforce_parser_limits, safe_parse};
 use crate::unicode;
 
 /// File extensions that look legitimate to humans and that attackers
@@ -195,7 +193,10 @@ pub(super) fn last_extension(filename: &str) -> Option<&str> {
 /// rather than re-serialized. When the kept parameters exceed
 /// [`MAX_HEADER_BYTES`] the name is withheld (`None`) with a
 /// `ParseAttachmentFilenameRewritten` warning, which also bounds the
-/// parser's continuation merging on hostile input.
+/// parser's continuation merging on hostile input. The name is also
+/// withheld, with the same warning, when the parameters exhaust
+/// mail-parser's parameter budget, which would otherwise drop the
+/// disposition `filename` silently and surface the type `name` instead.
 pub fn attachment_filename_from_params(
     content_type_params: &[(String, String)],
     disposition_params: &[(String, String)],
@@ -240,6 +241,14 @@ pub fn attachment_filename_from_params(
 
     header.push_str("\r\n\r\n");
     let message = safe_parse(header.as_bytes()).ok().flatten()?;
+    if enforce_parser_limits(&message, &mut Vec::new()).is_err() {
+        warnings.push(SecurityWarning::at(
+            WarningCode::ParseAttachmentFilenameRewritten,
+            format!("reason=param_limit,limit={PARSER_MAX_PARAMS}"),
+            location,
+        ));
+        return None;
+    }
     let name = message.attachment_name().filter(|name| !name.is_empty())?;
     Some(sanitize_attachment_filename(name, idx, warnings))
 }
@@ -339,6 +348,26 @@ mod params_tests {
 
     fn has(warnings: &[SecurityWarning], code: WarningCode) -> bool {
         warnings.iter().any(|w| w.code == code)
+    }
+
+    /// Pads that exhaust mail-parser's parameter budget would drop the
+    /// disposition `filename` and surface the decoy type `name` instead.
+    #[test]
+    fn param_budget_exhaustion_withholds_name() {
+        let mut disposition = vec![("filename*", "a'b'")];
+        disposition.extend(std::iter::repeat_n(("name*", "a'b'"), 520));
+        disposition.push(("filename", "evil.exe"));
+        let (name, warnings) = decode_both(&[("name", "safe.pdf")], &disposition);
+        assert_eq!(name, None);
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.code == WarningCode::ParseAttachmentFilenameRewritten
+                    && w.detail
+                        .as_deref()
+                        .is_some_and(|d| d.contains("reason=param_limit"))),
+            "expected a param_limit warning, got {warnings:?}"
+        );
     }
 
     #[test]

@@ -5,9 +5,76 @@
 //! `pub async fn` here is a one-liner that delegates to an op module
 //! under the timeout guard.
 
+use std::future::Future;
+use std::panic::AssertUnwindSafe;
+
+use futures_util::FutureExt;
+
 use crate::error::ImapError;
 
 use super::{Connection, SessionEntry};
+
+/// Run `fut`, turning a panic raised while polling it into
+/// [`ImapError::ParserPanic`].
+///
+/// `imap-proto` 0.17 panics on some server bytes (`Outcome::parse` slicing
+/// `&s[1..]` through a multi-byte character, `rfc5464::slice_to_str`
+/// unwrapping `from_utf8`). Unwinding past `attempt` would kill the caller's
+/// task and leave its MCP request without a response (#951). Three callers
+/// wrap every future that parses server bytes: `attempt` around a command
+/// body, `Connection::connect_inner` around the connect, so its auth record
+/// carries the real verdict rather than the cut-connect one, and
+/// `preflight::probe_preflight` around the whole `--dry-run` probe, so one
+/// hostile account cannot abort the report for the others (#985).
+///
+/// `idempotency` sets the error's `outcome_unknown`: a
+/// [`Idempotency::Mutating`] op can panic on its tagged completion after the
+/// server committed the change, so its error must not read as "nothing
+/// happened" (#986). The connect and the preflight probe change no server
+/// state and pass [`Idempotency::ReadOnly`].
+///
+/// The catch covers everything polled inside `fut`, not only the parser, so
+/// any panic there (credential resolution, rustls callbacks, op code) reports
+/// the same variant. It relies on unwinding: under `panic = "abort"`,
+/// which no profile in this workspace sets, nothing is caught (see the same
+/// caveat on `Connection::emit_auth`).
+///
+/// `AssertUnwindSafe` is sound here for the same reason as
+/// `rimap_content::parse::safe_parser`: no state the future borrowed can be
+/// left torn. A body panic leaves the `SessionGuard` armed, so the half-read
+/// session is poisoned and dropped before the next command. A connect panic
+/// leaves the session slot empty; `connect_inner` does read the borrowed
+/// `ConnectProgress` and TLS bundle afterwards, which is sound only because
+/// their mutable state is write-once `OnceLock` cells and the rest is
+/// immutable config. A future `Mutex` or `RefCell` field there would need
+/// this argument revisited. A preflight panic tears nothing either: the probe
+/// future owns its TLS bundle and client and borrows only the immutable
+/// `ConnectionConfig`, so the caught panic drops the socket with it.
+pub(crate) async fn contain_parser_panic<T, F>(
+    op: &'static str,
+    idempotency: Idempotency,
+    fut: F,
+) -> Result<T, ImapError>
+where
+    F: Future<Output = Result<T, ImapError>>,
+{
+    match AssertUnwindSafe(fut).catch_unwind().await {
+        Ok(result) => result,
+        Err(_payload) => {
+            let outcome_unknown = idempotency == Idempotency::Mutating;
+            // The payload is ignored: its message can quote server text.
+            tracing::error!(
+                op,
+                outcome_unknown,
+                "IMAP response parser panicked; abandoning the connection"
+            );
+            Err(ImapError::ParserPanic {
+                op,
+                outcome_unknown,
+            })
+        }
+    }
+}
 
 /// Whether an operation may be transparently reconnected-and-retried after an
 /// idle disconnect.
@@ -19,7 +86,7 @@ use super::{Connection, SessionEntry};
 /// `STORE` that toggled a flag). Re-sending such a command would double-apply
 /// it, so mutating ops must never auto-retry.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Idempotency {
+pub(crate) enum Idempotency {
     /// Read-only op with no server-visible side effect (`LIST`, `STATUS`,
     /// `SELECT`/`EXAMINE`, `SEARCH`, `FETCH`, `BODY.PEEK`). Safe to retry once.
     ReadOnly,
@@ -106,11 +173,11 @@ impl Connection {
         Mk: Fn() -> B,
         B: for<'s> AsyncFnOnce(&'s mut SessionEntry) -> Result<T, ImapError>,
     {
-        let first = self.attempt(op_name, make_body()).await;
+        let first = self.attempt(op_name, idempotency, make_body()).await;
         if !should_reconnect(idempotency, &first) {
             return first;
         }
-        self.attempt(op_name, make_body()).await
+        self.attempt(op_name, idempotency, make_body()).await
     }
 
     /// A single timeout-guarded run of `body` against the live session.
@@ -137,7 +204,12 @@ impl Connection {
     /// only say `ERR_CANCELLED`, because a cut connect has no verdict of its
     /// own, whereas letting the connect reach its own deadline records the
     /// `ERR_TIMEOUT` an operator can act on. Keep the budgets split.
-    async fn attempt<T, B>(&self, op_name: &'static str, body: B) -> Result<T, ImapError>
+    async fn attempt<T, B>(
+        &self,
+        op_name: &'static str,
+        idempotency: Idempotency,
+        body: B,
+    ) -> Result<T, ImapError>
     where
         B: for<'s> AsyncFnOnce(&'s mut SessionEntry) -> Result<T, ImapError>,
     {
@@ -167,9 +239,15 @@ impl Connection {
 
         let entry = match &mut *guard {
             Some(entry) => entry,
+            // `connect_inner` contains its own parser panics.
             slot => slot.insert(self.connect_inner().await?),
         };
-        let outcome = crate::time::with_timeout(op_name, dur, body(entry)).await;
+        let outcome = crate::time::with_timeout(
+            op_name,
+            dur,
+            contain_parser_panic(op_name, idempotency, body(entry)),
+        )
+        .await;
 
         // A body that RETURNED can still have ended mid-response, and that
         // reaches the same desync a cancellation does with nothing cancelled:
@@ -182,7 +260,13 @@ impl Connection {
         // RE-ACQUIRE the lock, so a FIFO peer queued behind this command takes
         // the desynced session first — and then it is that peer's *replacement*
         // session sitting in the slot when the lock finally comes back (#629).
-        if !is_transport_failure(&outcome) {
+        //
+        // A contained parser panic also stays armed: the panic left the
+        // session mid-response, the same desync as a cut command. On this
+        // path only `contain_parser_panic` builds `ParserPanic`, so the match
+        // is exact.
+        let panicked = matches!(outcome, Err(ImapError::ParserPanic { .. }));
+        if !panicked && !is_transport_failure(&outcome) {
             guard.disarm();
         }
         outcome

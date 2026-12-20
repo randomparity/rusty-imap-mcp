@@ -23,7 +23,7 @@ Scope boundaries:
 - **`persist-credentials: false`** on every `actions/checkout`.
 - **`actionlint` and `zizmor`** must pass. Scan every workflow file before committing.
 - **Dependabot** is configured with 7-day cooldowns and grouped updates.
-- **Six status checks** are required on `main`: `rustfmt`, `clippy`, `test (stable)`, `test (MSRV 1.85.1)`, `cargo-deny`, `zizmor self-check` — plus `SonarQube`. Branch protection is strict.
+- **Fourteen status checks** are required on `main`, strict; `AGENTS.md` (PR workflow) lists them, including `test (MSRV)`.
 - **No tag pinning or branch pinning** for Actions. No exceptions.
 - **Sprint 0 landed CI scaffolding**; subsequent sprints must not regress it.
 

@@ -42,7 +42,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use mail_parser::{MessageParser, PartType};
+use mail_parser::{AddressList, MessageParser, PartKind};
 use rimap_audit::{AuditOptions, AuditWriter, Seq};
 use rimap_authz::DispatchGuard;
 use rimap_authz::breaker::{BreakerConfig, CircuitBreaker, SystemClock};
@@ -272,7 +272,7 @@ fn forward_source(subject: &str, body: &str) -> Vec<u8> {
 }
 
 /// First recipient address in an optional `mail_parser` address header.
-fn first_address<'a>(header: Option<&'a mail_parser::Address<'a>>) -> &'a str {
+fn first_address(header: Option<AddressList<'_>>) -> &str {
     header
         .expect("address header present")
         .first()
@@ -449,17 +449,17 @@ fn assert_forward_wrapper(raw: &[u8], expected_to: &str, original_body: &str) {
 }
 
 /// Whether any text part of `msg` — including inside a nested
-/// `message/rfc822` part — contains `needle`. `mail_parser` exposes a
-/// decoded `message/rfc822` as `PartType::Message` with its own parts, so a
-/// forward's original is reachable only by recursing into it.
+/// `message/rfc822` part — contains `needle`. `mail_parser` numbers the
+/// parts of a decoded nested message alongside the outer ones, so
+/// `Message::parts` reaches a forward's original without recursion.
 fn message_body_contains(msg: &mail_parser::Message<'_>, needle: &str) -> bool {
-    msg.parts.iter().any(|p| match &p.body {
-        PartType::Text(t) => t.contains(needle),
-        PartType::Message(nested) => message_body_contains(nested, needle),
-        PartType::Html(_)
-        | PartType::Binary(_)
-        | PartType::InlineBinary(_)
-        | PartType::Multipart(_) => false,
+    msg.parts().any(|part| match part.kind() {
+        PartKind::Text => part.text().is_some_and(|text| text.contains(needle)),
+        PartKind::Html
+        | PartKind::Binary
+        | PartKind::InlineBinary
+        | PartKind::Multipart
+        | PartKind::Message(_) => false,
     })
 }
 

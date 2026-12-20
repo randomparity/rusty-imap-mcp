@@ -329,13 +329,13 @@ mod tests {
     #[test]
     fn rejects_float() {
         let err = serde_json::from_str::<Wrap>(r#"{"n": 1.5}"#).unwrap_err();
-        assert!(!err.to_string().is_empty());
+        assert_ne!(err.to_string(), "");
     }
 
     #[test]
     fn rejects_boolean() {
         let err = serde_json::from_str::<Wrap>(r#"{"n": true}"#).unwrap_err();
-        assert!(!err.to_string().is_empty());
+        assert_ne!(err.to_string(), "");
     }
 
     #[derive(Debug, Deserialize)]
@@ -359,7 +359,7 @@ mod tests {
     #[test]
     fn opt_u32_rejects_overflow() {
         let err = serde_json::from_str::<WrapOptU32>(r#"{"n": 4294967296}"#).unwrap_err();
-        assert!(!err.to_string().is_empty());
+        assert_ne!(err.to_string(), "");
     }
 
     #[test]

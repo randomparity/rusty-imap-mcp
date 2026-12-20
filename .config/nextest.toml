@@ -134,7 +134,7 @@ final-status-level = "slow"
 # `test-fast` in justfile, which intentionally keeps the built-in default so
 # a developer sees the first failure and stops — but it is the wrong
 # trade-off for `just test`/`just test-msrv` and CI's "test (stable)" /
-# "test (MSRV 1.88.0)" jobs, where an unrelated flake or a container hiccup
+# "test (MSRV)" jobs, where an unrelated flake or a container hiccup
 # (Docker port/address-pool contention under `binary(dovecot)` /
 # `binary(e2e)`) can suppress hundreds of unrelated results.
 #

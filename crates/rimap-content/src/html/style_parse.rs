@@ -38,10 +38,7 @@ fn parse_px(val: &str) -> Option<f64> {
 /// Return `true` when an `opacity` value parses to (approximately) zero.
 fn opacity_is_zero(val: &str) -> bool {
     let stripped = val.trim_end_matches('%').trim();
-    stripped
-        .parse::<f64>()
-        .ok()
-        .is_some_and(|n| n <= f64::EPSILON)
+    stripped.parse::<f64>().is_ok_and(|n| n <= f64::EPSILON)
 }
 
 /// Return `true` when a `font-size` value parses to (approximately) zero.
@@ -50,10 +47,7 @@ fn font_size_is_zero(val: &str) -> bool {
         .chars()
         .take_while(|c| c.is_ascii_digit() || *c == '.')
         .collect();
-    digits
-        .parse::<f64>()
-        .ok()
-        .is_some_and(|n| n <= f64::EPSILON)
+    digits.parse::<f64>().is_ok_and(|n| n <= f64::EPSILON)
 }
 
 /// Parse a `transform: translate*(-Npx)` value and return the most

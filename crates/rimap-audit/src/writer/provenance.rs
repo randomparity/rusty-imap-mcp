@@ -208,7 +208,7 @@ mod tests {
         let mut b = ProvenanceBuffer::new(60);
         assert!(b.is_empty());
         let snap = b.snapshot_at(at(0));
-        assert!(snap.is_empty());
+        assert_eq!(snap, [] as [String; 0]);
     }
 
     #[test]
