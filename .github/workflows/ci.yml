@@ -118,7 +118,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       # Prove the host selector and table-form fatal policy on the supported
       # cargo-nextest floor, not only the newer developer installation (#846).
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02  # v2.91.1
         with:
           tool: just,cargo-nextest@0.9.95
       - run: cargo check --workspace --locked --all-targets
@@ -146,7 +146,7 @@ jobs:
         with:
           toolchain: 1.100.1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02  # v2.91.1
         with:
           tool: cargo-nextest
       # --profile ci selects the bounded max-fail policy in
@@ -241,7 +241,7 @@ jobs:
           key: msrv
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo check --workspace --all-targets --all-features --locked
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02  # v2.91.1
         with:
           tool: cargo-nextest
       - run: cargo nextest run --workspace --locked --no-tests=pass --profile ci
@@ -263,7 +263,7 @@ jobs:
         with:
           key: tool-schema-drift
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02  # v2.91.1
         with:
           tool: just
       - name: Regenerate tool schemas
@@ -293,7 +293,7 @@ jobs:
         with:
           key: tools-doc-drift
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02  # v2.91.1
         with:
           tool: just
       - name: Regenerate docs/tools.md
@@ -321,7 +321,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # v1 (toolchain: 1.100.1) # zizmor: ignore[superfluous-actions]
         with:
           toolchain: 1.100.1
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02  # v2.91.1
         with:
           tool: just
       - name: Validate publish metadata
@@ -402,7 +402,7 @@ jobs:
         with:
           key: semver-checks
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02  # v2.91.1
         with:
           tool: just,cargo-semver-checks@0.52.0
       - name: Check public API against the last release tag
@@ -430,7 +430,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02  # v2.91.1
         with:
           tool: just
       # Ahead of cargo-deny: the parity result must not be masked by an
@@ -513,7 +513,7 @@ jobs:
       # `allow-wildcard-paths` note in html-oracle/deny.toml). Kept ahead of the
       # build steps on purpose: the audit step below runs on failure, so its tool
       # must already be installed by then.
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02  # v2.91.1
         with:
           tool: just,cargo-deny@0.19.0
       # Both steps run recipes rather than re-typed command strings, so `just ci`
@@ -571,7 +571,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02  # v2.91.1
         with:
           tool: zizmor
       - run: zizmor .github/workflows/
@@ -664,7 +664,7 @@ jobs:
         with:
           key: sonarqube
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347  # v2.90.17
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02  # v2.91.1
         with:
           tool: cargo-llvm-cov,cargo-nextest
       # Driven through `nextest`, not the bare `cargo llvm-cov` that runs
