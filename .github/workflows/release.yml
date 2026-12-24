@@ -129,7 +129,7 @@ jobs:
           mkdir -p "$stage/share/man/man1"
           cp man/man1/*.1 "$stage/share/man/man1/"
           tar czf "${stage}.tar.gz" "$stage"
-      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c  # v2.91.2
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c  # v2.91.3
         with:
           tool: cargo-deb@3.7.0,cargo-generate-rpm@0.21.0
       - name: Build + verify packages
@@ -208,7 +208,7 @@ jobs:
       # Packages are built host-side (x86_64 runner) via --target; cargo-deb maps
       # the triple to the arm64 Debian/RPM Architecture. No emulated install-test
       # for arm64 (structural + content assertion only — ADR-0006).
-      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c  # v2.91.2
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c  # v2.91.3
         with:
           tool: cargo-deb@3.7.0,cargo-generate-rpm@0.21.0
       - name: Build + verify packages
@@ -489,7 +489,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31  # v1 (toolchain: stable) # zizmor: ignore[superfluous-actions]
         with:
           toolchain: stable
-      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c  # v2.91.2
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c  # v2.91.3
         with:
           tool: just,cargo-semver-checks@0.52.0
       # Last gate before an irreversible action: a crates.io version cannot be
@@ -625,7 +625,7 @@ jobs:
       # floating HEAD (this job holds contents: write). macOS runners ship brew.
       - name: Set up Homebrew (Linux)
         if: runner.os == 'Linux'
-        uses: Homebrew/actions/setup-homebrew@9938643fc0d849caeb9950072e7d54294e160eb2  # master 2026-06
+        uses: Homebrew/actions/setup-homebrew@0b16b605ebbe8881267b416ec353d8c56db035f2  # master 2026-06
         with:
           stable: true
       - name: Build, bottle, and upload
@@ -735,7 +735,7 @@ jobs:
           toolchain: stable
       # `just` drives the fuzz-lockfile realign and the parity gate the bump
       # would otherwise leave red (ADR-0011); cargo-edit provides set-version.
-      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c  # v2.91.2
+      - uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c  # v2.91.3
         with:
           tool: just@1.58.0
       - name: Install cargo-edit
