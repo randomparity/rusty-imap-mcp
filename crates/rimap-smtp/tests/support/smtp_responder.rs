@@ -96,6 +96,10 @@ async fn serve(mut stream: TcpStream, scenario: Scenario) -> std::io::Result<()>
             read_line(&mut stream).await?; // STARTTLS
             stream.write_all(b"220 2.0.0 ready\r\n").await?;
             let (certs, key) = certs::self_signed();
+            #[expect(
+                deprecated,
+                reason = "ring stays the only TLS backend; aws-lc-rs is a separate decision"
+            )]
             let provider = Arc::new(rustls::crypto::ring::default_provider());
             let config = rustls::ServerConfig::builder_with_provider(provider)
                 .with_safe_default_protocol_versions()
