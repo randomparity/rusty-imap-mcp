@@ -16,8 +16,8 @@
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
     "@types/node": "26.6.12",
-    "oxfmt": "0.82.0",
-    "oxlint": "1.97.0",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
     "typescript": "7.0.2",
     "vitest": "4.1.10",
     "zod": "4.6.7"
