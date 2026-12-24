@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Bump ammonia to 4.2.7 for RUSTSEC-2026-0716. The advisory needs the `math` and
+  `set` tags to be allowed, and the HTML sanitizer allows neither.
 - Require tokio 1.54.1, which fixes the `Interval` use-after-free in the yanked
   1.54.0 (RUSTSEC-2026-0384).
 - Bump rmcp to 3.9.0 for RUSTSEC-2026-0457 and RUSTSEC-2026-0462. Both affect
