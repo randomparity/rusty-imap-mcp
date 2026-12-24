@@ -22,6 +22,10 @@ updates:
       # A `versions` ignore also suppresses security-update PRs into this range.
       - dependency-name: "parking_lot"
         versions: [">= 0.13"]
+      # Held at 1.1.0: 1.1.1 moves to `windows-sys` 0.101 ahead of the rest of
+      # the graph, which the duplicate-version ban in deny.toml rejects.
+      - dependency-name: "fs4"
+        versions: [">= 1.1.1"]
     commit-message:
       prefix: "deps"
       include: "scope"
