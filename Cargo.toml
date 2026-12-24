@@ -88,7 +88,9 @@ async-imap = { version = "0.12", default-features = false, features = ["runtime-
 async-channel = "2"
 futures-util = "0.3"
 tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "tls12", "ring"] }
-rustls = { version = "0.23.46", default-features = false, features = ["std", "tls12", "ring"] }
+# Floor 0.23.48: first release that deprecates the `ring` provider, which the
+# `#[expect(deprecated)]` at each provider call site needs to be fulfilled.
+rustls = { version = "0.23.48", default-features = false, features = ["std", "tls12", "ring"] }
 webpki-roots = "1.0.10"
 
 # Test-only: self-signed cert for the SMTP STARTTLS-failure e2e (rcgen),

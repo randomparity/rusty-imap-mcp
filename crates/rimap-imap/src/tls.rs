@@ -250,6 +250,10 @@ pub fn build_tls_config(
     pinned: Option<TlsFingerprint>,
 ) -> Result<TlsConfigBundle, crate::error::ImapError> {
     let last_observed = Arc::new(OnceLock::new());
+    #[expect(
+        deprecated,
+        reason = "ring stays the only TLS backend; aws-lc-rs is a separate decision"
+    )]
     let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
 
     let config = if let Some(pin) = pinned {
@@ -320,6 +324,10 @@ pub fn build_tls_config(
 /// protocol versions.
 pub fn build_tls_config_capture_only() -> Result<TlsConfigBundle, crate::error::ImapError> {
     let last_observed = Arc::new(OnceLock::new());
+    #[expect(
+        deprecated,
+        reason = "ring stays the only TLS backend; aws-lc-rs is a separate decision"
+    )]
     let provider = Arc::new(tokio_rustls::rustls::crypto::ring::default_provider());
 
     let verifier = Arc::new(CaptureOnlyVerifier {
